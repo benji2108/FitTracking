@@ -1,13 +1,15 @@
-# FitTracking — instructions Claude
+# FitTracking (version iPhone) — instructions Claude
 
-Le carnet de musculation de Bruce : une PWA sans framework ni build (`index.html`, `app.js`,
-`sw.js`), servie par GitHub Pages, données dans une base Supabase fermée. Le détail est dans
-`README.md`.
+Carnet de musculation autonome pour iPhone, repris du carnet de Bruce (github.com/BruceMong/FitTracking) avec son
+accord : une PWA sans framework ni build (`index.html`, `app.js`, `sw.js`), à installer depuis Safari (« Sur l'écran
+d'accueil »). Le détail est dans `README.md`.
 
-## L'onglet « Sport » ne s'ouvre plus ici
-
-Depuis le 2026-11-14, la session de l'onglet Sport (workspace Perso) s'ouvre dans
-`~/projects/perso/sante`, à côté des données (séances, programme, récupération) ; son rôle est dans
-`~/projects/perso/sante/.claude/onglets/Sport.md`. Une session ouverte ici sert au **code** du carnet.
-Les séances ne sont pas dans ce dépôt : `~/projects/perso/sante/sport/seances.md`, remplie par
-`carnet-sync`, à ne jamais corriger à la main (cf. `~/projects/perso/sante/suivi/README.md`).
+- Plus de base ni de PC : tout vit dans le `localStorage` du téléphone. Le « contexte » que poussait le PC de Bruce est
+  construit sur place par `local.js` (catalogue, programme Push / Pull / Legs modifiable dans Réglages).
+- Santé : bracelet Garmin Cirqa → Garmin Connect → Santé → raccourci iOS (`RACCOURCI.md`) → `sante-import.js`.
+- Tony : API Claude appelée depuis le téléphone (`coach.js`, SDK embarqué dans `vendor/anthropic.mjs`), clé de
+  l'utilisateur gardée dans `carnet:cle-claude`, jamais exportée ni commitée.
+- Le code de la montre de Bruce (appli Connect IQ, pont Android : `montre.js`, `pont.js`, appuis) reste mais dort : la
+  Cirqa n'a pas d'écran. Ne pas le retirer sans le demander (ses tests protègent la saisie).
+- Tests : `node --test test/*.test.mjs` (banc `test/banc.mjs` ; `local: true` pour le mode iPhone sans base rejouée).
+- Chaque version publiée : monter `VERSION` dans `sw.js` (sinon le téléphone garde l'ancienne en cache).

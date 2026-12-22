@@ -123,7 +123,7 @@ test("publication : forcée après charger, puis seulement si le plan change", a
   await b.attendre();
   const pubs = () => b.appels.filter((x) => x.fonction === "carnet_montre_publier");
   assert.equal(pubs().length, 1);
-  assert.equal(pubs()[0].corps.p_cle, "cle-essai");
+  assert.equal(pubs()[0].corps.p_cle, "local");
   assert.equal(pubs()[0].corps.p_plan.etapes.length, 10);
   await b.evaluer("synchroniser()"); await b.attendre();
   assert.equal(pubs().length, 1);

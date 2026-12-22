@@ -1,13 +1,10 @@
-// Carnet de musculation — saisie des séances au téléphone.
+// Carnet de musculation — saisie des séances à l'iPhone.
 //
-// Les données vivent dans une base Supabase, derrière quatre fonctions qui vérifient une clé
-// secrète (posée une fois par le lien « #cle=… » que montre `carnet-sync --lien` sur le PC).
-// Le PC y pousse un « contexte » (séance du jour, programme, dernière fois de chaque exercice,
-// conseil d'intensité tiré de la montre) et récupère les séances pour les écrire dans
-// sante/sport/seances.md.
-//
-// Hors ligne d'abord : chaque série est gardée sur le téléphone avant d'être envoyée, et renvoyée
-// dès que le réseau revient. Une séance = un document par jour, réécrit en entier.
+// Version autonome du carnet de Bruce (github.com/BruceMong/FitTracking) : plus de base ni de PC.
+// Tout vit sur le téléphone (localStorage) : séances, programme Push / Pull / Legs modifiable dans
+// l'appli, données de Santé (Apple) importées par un raccourci iOS. Le « contexte » que poussait le
+// PC est construit sur place (local.js). Coach Tony répond par l'API Claude, avec la clé de
+// l'utilisateur, gardée sur le téléphone (coach.js). Une séance = un document par jour.
 
 import { FICHES, SOINS, DEMOS } from "./fiches.js";
 import { pictosDe } from "./pictos.js";
@@ -17,11 +14,12 @@ import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.
 import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
 import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
+import { construireContexte, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
+import { lireExport, fusionner, resumeSante } from "./sante-import.js";
+import { repondreTony, MODELE_TONY } from "./coach.js";
 
-const URL_API = "https://vesdcipjplvgdwfsvefq.supabase.co/rest/v1/rpc/";
-const PUBLIQUE = "sb_publishable_6sYHfOdCG9m-xAkfm8Zcwg_7F4ZKu2c";
-// « posture » : hors rotation, pour les jours de repos ou en fin de séance (exercices tirés des reels).
-const TYPES = ["push", "pull", "legs", "posture", "autre"];
+// « autre » : une séance hors rotation (cardio, rattrapage…).
+const TYPES = ["push", "pull", "legs", "autre"];
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 
 const $ = (s) => document.querySelector(s);
@@ -43,51 +41,32 @@ const chargeTxt = (c) => (c === 0 ? "pdc" : `${kg(c)} kg`);   // « pdc », jama
 const jj = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-// ───────────────────────────────────────── la clé
+// ───────────────────────────────────────── le téléphone tient lieu de base
 
-let cle = lire("carnet:cle");
-if (location.hash.startsWith("#cle=")) {
-  cle = decodeURIComponent(location.hash.slice(5));
-  ecrire("carnet:cle", cle);
-  history.replaceState(null, "", location.pathname);   // la clé ne reste pas dans l'adresse
-}
+// Plus de clé ni de serveur : `cle` reste posée pour que le reste du carnet se comporte comme « configuré ».
+const cle = "local";
+const cleRefusee = false;
+function collerCle() { return true; }
+function accueilSansCle() { return ""; }
 
-// Dans l'APK, pas de lien « #cle=… » à scanner : le champ « coller la clé » la reçoit. Le format exact n'est pas
-// vérifié ici (le serveur juge) : ni vide, ni espace dedans, ni moins de 16 caractères. cleRefusee : le serveur
-// a rejeté la clé (28000), l'accueil le dit ; cleInvalide : le texte collé n'a pas la forme d'une clé, l'accueil le
-// dit aussi. La clé n'est jamais écrite dans la console. Acceptée : les gestes de la montre restés dans la file du
-// pont faute de clé sont reçus (recevoirPont).
-let cleRefusee = false, cleInvalide = false;
-function collerCle(texte) {
-  const t = String(texte ?? "").trim();
-  if (t.length < 16 || /\s/.test(t)) { cleInvalide = true; dessiner(); return false; }
-  cle = t; cleRefusee = false; cleInvalide = false;
-  ecrire("carnet:cle", cle);
-  dessiner(); charger(); recevoirPont();
-  return true;
+// Le programme (Push / Pull / Legs), modifiable dans l'appli ; les exercices ajoutés à la main ; les réglages.
+const lireProgramme = () => programmeValide(lire("carnet:programme", PROGRAMME_DEFAUT));
+const reglages = () => ({ halteresMax: null, poidsCorps: null, ...lire("carnet:reglages", {}) });
+// Le contexte que poussait le PC de Bruce, construit sur place à chaque lecture.
+function contexteLocal() {
+  return construireContexte({ programme: lireProgramme(), perso: lire("carnet:exos-perso", {}),
+    sante: resumeSante(lire("carnet:sante-brut", null), aujourdhui(), reglages()) });
 }
-function accueilSansCle() {
-  if (!pont) return `<div class="accueil"><p>Pas encore de clé.</p><p>Sur le PC : <b>carnet-sync --lien</b>,
-      puis scanne le QR code avec ce téléphone.</p></div>`;
-  return `<div class="accueil"><p>Pas encore de clé.</p>${cleRefusee ? `<p class="erreur">Clé refusée par le serveur</p>` : ""}${
-      cleInvalide ? `<p class="erreur">Clé invalide : 16 caractères au moins, sans espace</p>` : ""}
-    <p>Sur le PC : <b>carnet-sync --lien</b>, puis colle ici la clé.</p>
-    <input id="cle-collee" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Clé du carnet">
-    <button data-cle-coller>Enregistrer la clé</button></div>`;
-}
-
-// Un appel qui pend (réseau de la salle) est abandonné au bout de `delai` ms : sans cela il bloquait tous les envois
-// suivants (un seul à la fois) pendant des minutes.
-async function api(fonction, params = {}, delai = 15000) {
-  const r = await fetch(URL_API + fonction, {
-    method: "POST", signal: typeof AbortSignal === "function" && AbortSignal.timeout ? AbortSignal.timeout(delai) : undefined,
-    headers: { apikey: PUBLIQUE, "Content-Type": "application/json" },
-    body: JSON.stringify({ p_cle: cle, ...params }),
-  });
-  const texte = await r.text();
-  const corps = texte ? JSON.parse(texte) : null;
-  if (!r.ok) throw Object.assign(new Error(corps?.message || r.statusText), { code: corps?.code });
-  return corps;
+// Les fonctions de la base de Bruce, rendues sur le téléphone : lire rend le contexte local, écrire n'a rien à faire
+// (la séance est déjà dans le localStorage). Montre, photos et vidéos n'existent pas ici : rien.
+// Banc d'essai (test/banc.mjs) : il rejoue ses propres réponses de « base » par window.__apiDistante, pour que les
+// scénarios hérités du carnet de Bruce (séances lues, appuis de montre) gardent leur sens. Jamais posé dans l'appli.
+async function api(fonction, params = {}) {
+  if (typeof window.__apiDistante === "function") return window.__apiDistante(fonction, { p_cle: cle, ...params });
+  if (fonction === "carnet_lire") return { contexte: contexteLocal(), seances: [] };
+  if (fonction === "carnet_ecrire") return new Date().toISOString();
+  if (fonction === "carnet_montre_appuis") return [];
+  return null;
 }
 
 // ───────────────────────────────────────── l'état
@@ -245,12 +224,7 @@ try {
   for (const k of Object.keys(localStorage))
     if (PAR_JOUR.some((p) => k.startsWith(p) && k !== p + jour) || (k.startsWith(ANNULES_DE) && k.slice(ANNULES_DE.length) < limite)) localStorage.removeItem(k);
 } catch {}
-// Les séances de plus de 120 jours déjà envoyées quittent le téléphone : la base les garde, le PC en tire
-// l'historique (ctx.historique, ctx.progres). Une séance « à envoyer » reste, quel que soit son âge.
-try {
-  const limite = new Date(new Date(jour) - 120 * 864e5).toISOString().slice(0, 10);
-  for (const k of Object.keys(localStorage)) if (k.startsWith("carnet:seance:") && k.slice(14) < limite && lire(k)?.sale === false) localStorage.removeItem(k);
-} catch {}
+// Les séances ne quittent jamais le téléphone : il en est la seule copie (sauvegarde : Réglages › Exporter).
 const ssActif = (nom) => { const p = partenaireSuperset(nom); return !!p && ssOn.has(clefSuperset(nom, p)); };
 function couperSuperset(a, b, off) {
   const k = clefSuperset(a, b);
@@ -290,14 +264,15 @@ function basculerSuperset(nom, { signaler = true, ts = null } = {}) {
 // mêmes constantes, mêmes textes (sans les balises de couleur). Décrite dans sport/README.md du dépôt perso,
 // « Progression : la charge calée sur la réserve ».
 // Jamais deux crans d'un coup sur ces exercices : l'épaule droite.
-const PRUDENCE = new Set(["Développé militaire"]);
+const PRUDENCE = new Set();
 // Le carnet note la réserve de 0 à 4 : « 4 » veut dire « 4 ou plus », un minimum et non une mesure.
 const RESERVE_MAX = 4;
-// Charge la plus lourde disponible, par mot du nom d'exercice : les haltères de la salle s'arrêtent à 28 kg.
-const PLAFONDS = { "haltères": 28 };
-// Le cran des haltères (2 kg), quel que soit l'historique ; le militaire se fait aux haltères.
+// Charge la plus lourde disponible, par mot du nom d'exercice : les haltères de ta salle (Réglages, facultatif).
+const PLAFONDS = {};
+{ const m = Number(lire("carnet:reglages", {})?.halteresMax); if (m > 0) PLAFONDS["haltère"] = m; }
+// Le cran des haltères (2 kg), quel que soit l'historique.
 const PAS_HALTERES = 2;
-const HALTERES = new Set(["Développé militaire"]);
+const HALTERES = new Set();
 // Réserve visée à la première série : 2 sur un schéma lourd (8 ou moins), 1 en isolation.
 const reserveVisee = (reps) => (reps <= 8 ? 2 : 1);
 // Le moins de répétitions visées après une hausse : 75 % du schéma, arrondi (4×6 → 5, 3×12 → 9).
@@ -520,7 +495,7 @@ function lignesDe(nom) {
 // avecJour : les charges du jour comptent (pour la cible tirée de la séance du jour elle-même, le bilan) ; sinon non,
 // ni par les séances du téléphone ni par le contexte du PC, qui peut déjà connaître la séance en cours.
 function pasDe(nom, avecJour = false) {
-  if (nom.toLowerCase().includes("haltères") || HALTERES.has(nom)) return PAS_HALTERES;
+  if (nom.toLowerCase().includes("haltère") || HALTERES.has(nom)) return PAS_HALTERES;
   const cs = new Set();
   // Sans la séance du jour : une charge inédite notée aujourd'hui changeait le cran, donc la consigne tirée de la
   // dernière fois, en plein exercice (les séries prévues passaient de 9×9 à 9×12).
@@ -705,13 +680,11 @@ let majEnvoyee = null;
 // part d'abord (son cache des séances, les vieilles séances déjà envoyées, l'historique du matin, le contexte du PC :
 // plus de 250 ko pour une séance de 2 ko). Ce qui est en mémoire (ctx, distantes) reste jusqu'au rechargement. La
 // « mémoire pleine » ne reste donc possible que si même cela ne suffit pas.
+// Ici, sans base, rien d'autre que des copies recalculables ne part : jamais une séance.
 function ecrireSeance(k, v) {
   if (ecrire(k, v)) return true;
   const retirer = (x) => { try { localStorage.removeItem(x); } catch {} return ecrire(k, v); };
-  if (retirer("carnet:seances")) return true;
-  try { for (const x of Object.keys(localStorage)) if (x.startsWith("carnet:seance:") && x !== k && lire(x)?.sale === false) localStorage.removeItem(x); } catch {}
-  seancesLues = null;
-  return ecrire(k, v) || retirer("carnet:hist-avant") || retirer("carnet:ctx");
+  return retirer("carnet:seances") || retirer("carnet:hist-avant") || retirer("carnet:ctx") || retirer("carnet:tony");
 }
 // La base a plus de séries du jour que le téléphone (sa copie, restée en arrière faute de place, a dû être retirée) :
 // marqué pour la journée. Si l'appli est rechargée et qu'une série est notée avant d'avoir relu la base, la séance
@@ -831,7 +804,6 @@ async function lireServeur() {
   } catch (e) {
     luServeur = false;
     console.warn("lecture impossible", e.message);
-    if (e.code === "28000") { cle = null; cleRefusee = true; localStorage.removeItem("carnet:cle"); dessiner(); }
     etat("attente", "hors ligne");
   }
 }
@@ -1029,7 +1001,7 @@ function dessinerPage(fond = false) {
     h += `</div>`;
   }
   if (faitesTot) h += `<p class="sous astuce">Glisser une série faite : vers la gauche pour la retirer, vers la droite pour la recopier.</p>`;
-  h += `<button class="lien" id="ajouter">+ Ajouter un exercice</button>`;
+  h += `<div class="liens ligne2"><button class="lien" id="ajouter">+ Ajouter un exercice</button><button class="lien" data-reglages>✎ Modifier le programme</button></div>`;
   if (s.fin) h += "";   // dit en haut de la Liste
   else if (finAConfirmer) h += `<div class="carte fin-seance"><b>Fin de séance ?</b><div class="sous">Les séries pas faites ne seront pas notées.</div>
     <div class="actions"><button data-fin-non>Annuler</button><button data-fin-oui>Terminer</button></div></div>`;
@@ -1051,7 +1023,6 @@ function dessinerPage(fond = false) {
   // Les exercices en pause et leur raison (longue, et la même chaque jour) : une ligne, dépliée d'un toucher.
   if (ctx?.pause?.length) h += `<details class="pause"><summary>⏸ En pause : ${ctx.pause.map((x) => esc(x.nom)).join(", ")}</summary>
     ${ctx.pause.map((x) => `<p><b>${esc(x.nom)}</b> : ${esc(x.raison)}</p>`).join("")}</details>`;
-  if (!ctx) h += `<p class="sous">Le PC n'a pas encore envoyé ton programme : il le fera à sa prochaine synchro.</p>`;
   app.innerHTML = h;
 }
 
@@ -1732,7 +1703,7 @@ function journalDuJour() {
   // Ce que le PC sait de la ligne du jour de journal.md, recouvert par les gestes pas encore appliqués.
   const S = ctx?.sante, base = S?.jour === jour ? S.journal : {};
   const j = { Fait: {} };
-  for (const k of ["Énergie", "Humeur", "Peau"]) j[k] = etatGeste("journal", k, base?.[k] ?? null);
+  for (const k of ["Énergie", "Humeur", "Motivation"]) j[k] = etatGeste("journal", k, base?.[k] ?? null);
   j.Note = etatGeste("journal", "Note", base?.Note || "");
   for (const r of S?.routine || []) j.Fait[r.cle] = etatGeste("journal", `Fait:${r.cle}`, (base?.Fait || []).includes(r.cle));
   j.Fait.alcool = etatGeste("journal", "Fait:alcool", (base?.Fait || []).includes("alcool"));   // hors routine
@@ -1849,13 +1820,13 @@ function aujourdhuiSante() {
       + `</div>`;
   }
   h += `<div class="carte"><b>Ressenti du jour</b> <span class="sous">de 1 à 5, 5 = au mieux</span><div class="notes">`;
-  for (const k of ["Énergie", "Humeur", "Peau"])
+  for (const k of ["Énergie", "Humeur", "Motivation"])
     h += `<span class="r-nom">${k}</span><span class="cinq">${[1, 2, 3, 4, 5].map((n) => `<button data-ressenti="${k}" data-n="${n}"
       class="${j[k] === n ? "choisi" : ""}" style="${j[k] === n ? `background:${ton(n)}` : ""}">${n}</button>`).join("")}</span>`;
   h += `</div><textarea id="note-jour" placeholder="Note du jour : sommeil, forme, ce qui a compté…">${esc(j.Note)}</textarea>`;
   // Hors routine : lu par le conseil du jour du PC (signaux de herdr-sante), compté dans le rapport du dimanche.
   h += `<button class="case ${j.Fait.alcool ? "faite" : ""}" data-routine="alcool"><i>${j.Fait.alcool ? "✓" : ""}</i>
-    <span><b>Alcool hier soir</b><span class="sous">${j.Fait.alcool ? "compté dans le conseil du jour (à la prochaine synchro du PC)" : "à cocher si tu as bu : le conseil du jour en tient compte"}</span></span></button></div>`;
+    <span><b>Alcool hier soir</b><span class="sous">${j.Fait.alcool ? "Tony en tiendra compte" : "à cocher si tu as bu : Tony en tient compte"}</span></span></button></div>`;
   return h;
 }
 
@@ -2010,9 +1981,38 @@ function carteRapport() {
   return h + `<p class="sous">Écrit par Claude chaque dimanche soir, d'après tes séances, ta montre et ton journal. Pas un avis médical.</p></div>`;
 }
 
+// L'import des données du bracelet : le raccourci iOS « FitTracking Santé » les copie (sante-import.js), le bouton
+// les colle. Le presse-papiers refusé (Safari demande la permission) : un champ où coller à la main.
+let collerSante = false;
+function carteImport(S) {
+  const maj = S?.maj ? new Date(S.maj) : null;
+  return `<div class="carte"><b>Bracelet Garmin</b> <span class="sous">${S ? `données jusqu'au ${jj(S.montre)}${maj ? ` · importées ${quand(jourDeTs(maj.getTime()))} à ${maj.toTimeString().slice(0, 5)}` : ""}` : "rien d'importé pour l'instant"}</span>
+    <div class="sous" style="margin-top:6px">Lance le raccourci « FitTracking Santé » (il copie sommeil, FC au repos, VFC, pas et poids depuis Santé), puis :</div>
+    <div class="ligne2"><button data-sante-importer>Importer depuis le presse-papiers</button></div>
+    ${collerSante ? `<textarea id="sante-colle" placeholder="Colle ici le texte copié par le raccourci"></textarea><div class="ligne2"><button data-sante-colle>Importer ce texte</button></div>` : ""}
+    <details class="pause"><summary>Comment installer le raccourci</summary>${AIDE_RACCOURCI}</details></div>`;
+}
+const AIDE_RACCOURCI = `<p>1. Dans <b>Garmin Connect</b> › Plus › Réglages › Applis connectées › <b>Santé (Apple)</b> : active le partage (sommeil, fréquence cardiaque, pas, poids).</p>
+  <p>2. Dans l'app <b>Raccourcis</b>, crée « FitTracking Santé » en suivant la fiche <b>RACCOURCI.md</b> du dépôt (5 recherches dans Santé, une ligne par échantillon, puis « Copier dans le presse-papiers »).</p>
+  <p>3. Facultatif : Raccourcis › Automatisation › « Heure de la journée » 8 h › lancer le raccourci, pour que tout soit prêt à l'ouverture de l'appli.</p>`;
+async function importerSante(texte) {
+  if (texte == null) {
+    try { texte = await navigator.clipboard.readText(); }
+    catch { collerSante = true; dessiner(); toast("Accès au presse-papiers refusé : colle le texte dans le champ"); return; }
+  }
+  const r = lireExport(texte);
+  const n = Object.keys(r.jours).length;
+  if (!n) { toast(r.ignorees ? `Rien de lisible (${r.ignorees} ligne${r.ignorees > 1 ? "s" : ""} ignorée${r.ignorees > 1 ? "s" : ""}) : relance le raccourci` : "Le presse-papiers est vide : lance d'abord le raccourci"); return; }
+  ecrire("carnet:sante-brut", fusionner(lire("carnet:sante-brut", null), r));
+  collerSante = false;
+  toast(`Santé importée : ${n} jour${n > 1 ? "s" : ""}, ${r.lignes} mesures`);
+  await charger();
+}
+
 function sante() {
   const S = ctx?.sante;
-  if (!S) return `<div class="carte sous">Le PC n'a pas encore envoyé tes données de santé : il le fera à sa prochaine synchro.</div>`;
+  if (!S) return carteImport(null) + section("corps", "Poids", () => cartePoids(seanceDuJour()))
+    + section("aujourdhui", "Ressenti du jour", () => aujourdhuiSante());
   const J = ctx.jours || [], C = { pas: 0, seances: 0, intensif: 0, sommeil: 0, ...(S.cibles || {}) };   // une cible absente ne fait pas tomber l'onglet
   const dernier = (cle) => { for (let i = J.length - 1; i >= 0; i--) if (J[i][cle] != null) return J[i]; return null; };
   let h = "";
@@ -2020,18 +2020,25 @@ function sante() {
   for (const a of S.alertes || []) h += `<div class="carte alerte-carte">${esc(a)}</div>`;
 
   // En tête, la journée d'un coup d'œil : la dernière nuit, la forme, l'heure du coucher, ce qu'il reste à cocher.
-  { const n = dernier("sommeil"), bb = dernier("bb"), { routine, faites } = routineDuJour();
-    const pas = J.find((x) => x.j === jour)?.pas;
+  // Les tuiles du haut : dernière nuit, FC au repos, VFC, pas du jour (une mesure jamais importée n'a pas de tuile).
+  { const n = dernier("sommeil"), fc = dernier("fc"), v = dernier("vfc");
+    const auj = J.find((x) => x.j === jour), pas = auj?.pas ?? null;
     h += `<div class="tuiles">`
-      + tuile("Nuit", n ? hm(n.sommeil) : null, "", n ? `${quand(n.j)}${n.score ? ` · score ${n.score}` : ` · cible ${hm(C.sommeil)}`}` : "pas de nuit récente",
+      + tuile("Nuit", n ? hm(n.sommeil) : null, "", n ? `${quand(n.j)} · cible ${hm(C.sommeil)}` : "pas de nuit récente",
           !n ? "" : n.sommeil >= C.sommeil ? "vert" : n.sommeil < C.sommeil - 60 ? "rouge" : "jaune")
-      + tuile("Body Battery", bb?.bb, "", [bb?.bb_min != null ? `min ${bb.bb_min}` : "", bb ? quand(bb.j) : ""].filter(Boolean).join(" · "), !bb ? "" : bb.bb < 40 ? "rouge" : bb.bb < 70 ? "jaune" : "vert")
-      + (S.coucher_conseil ? tuile("Au lit ce soir", esc(S.coucher_conseil), "", S.nuits ? `dette ${hm(S.dette)} sur 7 nuits` : "", !S.nuits ? "" : S.dette > 240 ? "rouge" : S.dette > 120 ? "jaune" : "vert") : "")
-      + (routine.length ? tuile("Routine du jour", faites, ` / ${routine.length}`, pas != null && C.pas ? `${pas.toLocaleString("fr-FR")} / ${C.pas.toLocaleString("fr-FR")} pas` : "", faites >= routine.length ? "vert" : "") : "")
+      + (fc ? tuile("FC au repos", fc.fc, " bpm", S.fc30 ? `moyenne ${S.fc30} · ${quand(fc.j)}` : quand(fc.j), !S.fc30 ? "" : fc.fc >= S.fc30 + 5 ? "rouge" : fc.fc > S.fc30 + 2 ? "jaune" : "vert") : "")
+      + (v ? tuile("VFC", v.vfc, " ms", v.vfc_bas ? `habituel ${v.vfc_bas}–${v.vfc_haut}` : quand(v.j), !v.vfc_bas ? "" : v.vfc < v.vfc_bas ? "jaune" : "vert") : "")
+      + (J.some((x) => x.pas != null) ? tuile("Pas", pas != null ? pas.toLocaleString("fr-FR") : null, "", `aujourd'hui · cible ${C.pas.toLocaleString("fr-FR")}`, pas == null ? "" : pas >= C.pas ? "vert" : "") : "")
       + `</div>`; }
+  // Signes de fatigue : FC au repos haute ou VFC sous l'habituel, une nuit courte. Des repères, pas un diagnostic.
+  { const fc = dernier("fc"), v = dernier("vfc"), n = dernier("sommeil"), signes = [];
+    if (fc && S.fc30 && fc.j >= jour.slice(0, 8) + "00" && fc.fc >= S.fc30 + 5) signes.push(`FC au repos à ${fc.fc} bpm, ${fc.fc - S.fc30} au-dessus de ta moyenne`);
+    if (v?.vfc_bas && v.vfc < v.vfc_bas) signes.push(`VFC à ${v.vfc} ms, sous ton habituel`);
+    if (n && n.j === jour && n.sommeil < C.sommeil - 90) signes.push(`nuit courte (${hm(n.sommeil)})`);
+    if (signes.length) h += `<div class="carte alerte-carte">${esc(signes.join(" · "))} : allège la séance (une série de moins, ou rester à 2 en réserve).</div>`; }
 
-  h += section("aujourdhui", "Aujourd'hui", () => aujourdhuiSante());
-  h += section("repas", "Repas", () => carteRepas());
+  h += carteImport(S);
+  h += section("aujourdhui", "Ressenti du jour", () => aujourdhuiSante());
   h += section("nuit", "Nuit et indicateurs", () => {
     let h = "";
     // La dernière nuit connue : horaires, phases, puis les habitudes. La durée, le score, la dette et l'heure du coucher sont
@@ -2049,22 +2056,9 @@ function sante() {
       h += `<div class="carte"><div class="c-tete"><b>Nuit</b><span class="sous">${quand(n.j)}${n.couche ? ` · ${n.couche} → ${n.leve}` : ""}</span></div>
         <div class="phases">${ph.map(([k, , c]) => `<i style="width:${(n[k] / tot * 100).toFixed(1)}%;background:${c}"></i>`).join("")}</div>
         <div class="legende">${ph.map(([k, nom, c]) => `<span><i style="background:${c}"></i>${nom} ${hm(n[k])}</span>`).join("")}</div>${habitudes}</div>`;
-    } else h += `<div class="carte sous">Aucune nuit enregistrée récemment : porte la montre la nuit, puis ouvre Garmin Connect pour la synchroniser.${habitudes}</div>`;
+    } else h += `<div class="carte sous">Aucune nuit importée récemment : porte le bracelet la nuit, ouvre Garmin Connect pour le synchroniser, puis relance le raccourci.${habitudes}</div>`;
 
-    // Les mesures du matin, chacune à sa dernière valeur connue.
-    const v = dernier("vfc"), fc = dernier("fc"), st = dernier("stress"), sp = dernier("spo2"), rs = dernier("resp");
-    const tonVfc = !v ? "" : v.vfc_bas && v.vfc < v.vfc_bas ? "jaune" : "vert";
-    const tonFc = !fc || !S.fc30 ? "" : fc.fc >= S.fc30 + 5 ? "rouge" : fc.fc > S.fc30 + 2 ? "jaune" : "vert";
-    const tonSt = !st ? "" : st.stress > 50 ? "rouge" : st.stress > 25 ? "jaune" : "vert";
-    // Une mesure que la montre ne donne pas (SpO2 coupée, par exemple) n'a pas de tuile.
-    const tuiles = [
-      v && tuile("VFC", v.vfc, " ms", v.vfc_bas ? `habituel ${v.vfc_bas}–${v.vfc_haut}${v.j < jour ? ` · ${quand(v.j)}` : ""}` : quand(v.j), tonVfc),
-      fc && tuile("FC au repos", fc.fc, " bpm", S.fc30 ? `moyenne ${S.fc30} · ${quand(fc.j)}` : quand(fc.j), tonFc),
-      st && tuile("Stress", st.stress, "", `moyenne · ${quand(st.j)}`, tonSt),
-      sp && tuile("SpO2", Math.round(sp.spo2), " %", `nuit · ${quand(sp.j)}`, sp.spo2 < 92 ? "rouge" : "vert"),
-      rs && tuile("Respiration", Math.round(rs.resp), " /min", `éveil · ${quand(rs.j)}`, ""),
-    ].filter(Boolean);
-    if (tuiles.length) h += `<div class="tuiles">${tuiles.join("")}</div>`;
+    // FC au repos et VFC sont dans les tuiles du haut : rien n'est dit deux fois.
 
     // La semaine en cours.
     const auj = J.find((x) => x.j === jour);
@@ -2073,7 +2067,6 @@ function sante() {
     h += `<div class="carte"><b>Cette semaine</b>`
       + jauge("Pas aujourd'hui", auj?.pas, C.pas, `${(auj?.pas || 0).toLocaleString("fr-FR")} / ${C.pas.toLocaleString("fr-FR")}`)
       + jauge("Séances", nSeances, C.seances, `${nSeances} / ${C.seances}`)
-      + jauge("Minutes intensives", S.intensif_semaine, C.intensif, `${S.intensif_semaine ?? 0} / ${C.intensif}`)
       + `</div>`;
 
     // Le ressenti noté dans le panneau, 14 derniers jours.
@@ -2081,7 +2074,7 @@ function sante() {
     const jours14 = Array.from({ length: 14 }, (_, k) => new Date(new Date(jour) - (13 - k) * 864e5).toISOString().slice(0, 10));
     const coul = (x) => (x == null ? "" : `background:${["#ff453a", "#ff9f0a", "#ffd60a", "#a4e05a", "#30d158"][x - 1]}`);
     if (jours14.some((d) => res[d]?.slice(1, 4).some((x) => x != null))) h += `<div class="carte"><b>Ressenti</b> <span class="sous">14 jours, noté ici ou dans le panneau du PC</span><div class="ressenti">`
-      + [["Énergie", 1], ["Humeur", 2], ["Peau", 3]].map(([nom, i]) => {
+      + [["Énergie", 1], ["Humeur", 2], ["Motivation", 3]].map(([nom, i]) => {
         const vals = jours14.map((d) => res[d]?.[i] ?? null), notes = vals.filter((x) => x != null);
         return `<span class="r-nom">${nom}</span><span class="points">${vals.map((x) => `<i style="${coul(x)}"></i>`).join("")}</span>
           <span class="r-moy">${notes.length ? virgule(notes.reduce((a, b) => a + b, 0) / notes.length) : "–"}</span>`;
@@ -2089,15 +2082,9 @@ function sante() {
     return h;
   });
 
-  const rapport = carteRapport();
-  if (rapport) h += section("rapport", `Rapport sport <small class="du">${quand(ctx.rapports[0].jour)}</small>`, rapport);
-
-  // Le corps : la pesée (une par semaine) et les photos de suivi (toutes les 4 semaines). L'intertitre dit ce qui est dû,
-  // pour le voir section repliée.
-  { const pes = pesees().at(-1), dp = ctx.photo_derniere, du = [];
-    if (!seanceDuJour().poids && (!pes || (new Date(jour) - new Date(pes[0])) / 864e5 > 7)) du.push("pesée");
-    if (!dp || (new Date(jour) - new Date(dp)) / 864e5 >= 28) du.push("photos");
-    h += section("corps", `Poids et photos${du.length ? ` <small class="alerte du">${du.join(", ")} à faire</small>` : ""}`, () => cartePoids(seanceDuJour()) + cartePhotos()); }
+  // La pesée (une par semaine) : notée ici ou importée de Santé (balance connectée, Garmin).
+  { const pes = pesees().at(-1), du = !seanceDuJour().poids && (!pes || (new Date(jour) - new Date(pes[0])) / 864e5 > 7);
+    h += section("corps", `Poids${du ? ` <small class="alerte du">pesée à faire</small>` : ""}`, () => cartePoids(seanceDuJour())); }
 
   if (S.objectifs?.length) {
     const obj = S.objectifs.map((x) => ({ ...x, ok: etatGeste("objectifs", x.texte, x.fait) }));
@@ -2122,15 +2109,12 @@ function sante() {
     h += courbe("Sommeil", pt("sommeil"), { ...o, refs: [C.sommeil], fmt: hm, couleur: "#5e5ce6", legende: "pointillés : ta cible" });
     h += courbe("VFC (nuit)", pt("vfc"), { ...o, bande: v?.vfc_bas ? [v.vfc_bas, v.vfc_haut] : null, couleur: "var(--vert)", legende: "ms, bande verte : ton habituel" });
     h += courbe("FC au repos", pt("fc"), { ...o, couleur: "var(--rouge)", legende: "bpm" });
-    h += courbe("Body Battery", pt("bb"), { ...o, bas: 0, haut: 100, couleur: "#64d2ff", legende: "maximum du jour" });
-    h += courbe("Stress", pt("stress"), { ...o, bas: 0, couleur: "#ff9f0a", legende: "moyenne du jour" });
     h += courbe("Pas", pt("pas"), { ...o, refs: [C.pas], bas: 0, fmt: (v) => (v >= 1000 ? `${virgule(v / 1000)}k` : String(Math.round(v))), couleur: "var(--accent)" });
     h += courbe("Heure de coucher", pt("coucher"), { ...o, fmt: (v) => { const t = Math.round(v) + 1080; return `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; },
       couleur: "var(--ciel)", legende: "plus c'est plat, plus c'est régulier" });
     return h;
   });
-  h += `<p class="sous">Montre synchronisée jusqu'au ${S.montre ? jj(S.montre) : "–"}${ctx.genere ? ` · PC vu le ${jj(ctx.genere)} à ${ctx.genere.slice(11, 16)}` : ""}.
-    Repères tirés d'une montre de sport, pas un avis médical.</p>`;
+  h += `<p class="sous">Bracelet importé jusqu'au ${S.montre ? jj(S.montre) : "–"}. Repères tirés d'un bracelet de sport, pas un avis médical.</p>`;
   return h;
 }
 
@@ -2312,6 +2296,12 @@ document.addEventListener("click", (ev) => {
     conseilOuvert = !conseilOuvert;
   } else if (t.dataset.onglet) {
     allerOnglet(t.dataset.onglet);
+  } else if (t.hasAttribute("data-sante-importer")) {
+    importerSante(); return;
+  } else if (t.hasAttribute("data-sante-colle")) {
+    importerSante($("#sante-colle")?.value || ""); return;
+  } else if (t.hasAttribute("data-reglages")) {
+    ouvrirReglages(); return;
   } else if (t.dataset.ressenti) {
     const k = t.dataset.ressenti, n = Number(t.dataset.n);
     geste("journal", k, journalDuJour()[k] === n ? null : n);   // retoucher la même note l'efface, comme au panneau
@@ -4788,18 +4778,20 @@ document.getElementById("fichier-musique").addEventListener("change", (ev) => {
 document.addEventListener("click", musiqueClic);
 majMini();
 
-// ───────────────────────────────────────── la discussion avec Coach Tony (onglet Tony, 2026-12-10)
+// ───────────────────────────────────────── la discussion avec Coach Tony
 
-// Le téléphone dépose son message dans la base ; le service tony-telephone du serveur le donne à Tony, puis publie le fil
-// du jour, le même que celui de la page Sport de l'appli Herdr (remis à zéro à 4 h). La page est un panneau à part de
-// #app : une réponse qui arrive ne réécrit jamais le champ en cours de saisie.
-// tonyEnvois : ce que la base n'a pas encore accepté (pas de réseau à la salle), gardé et renvoyé avec le même uid, que
-// la base reconnaît : jamais posé deux fois. Un seul passage à la fois (passerTony).
+// Tony répond par l'API Claude (coach.js), avec la clé de l'utilisateur (Réglages). Le fil est celui du jour (remis à
+// zéro à 4 h, comme chez Bruce), gardé sur le téléphone : tonyEtat = { doc: { jour, fil, humeur, erreur }, attente }.
+// tonyEnvois : les messages pas encore partis (pas de réseau à la salle), renvoyés seuls au retour du réseau. Un seul
+// passage à la fois (passerTony). La page est un panneau à part de #app : une réponse ne réécrit jamais le champ.
 let tonyEtat = lire("carnet:tony", {}), tonyEnvois = lire("carnet:tony-envois", []), tonyLu = lire("carnet:tony-lu", "");
 let tonyPasse = false, tonyRelancer = false, tonyMinuteur = 0, tonyPanne = "", tonyHtml = null, tonyOuvert = false, tonyConfirme = 0;
-const tonyVuA = {};   // uid → première fois vu déposé (l'horloge du téléphone, pas celle de la base)
-const TONY_REFUS = { "54000": "trop de messages en attente", "22023": "message vide", "23514": "message trop long" };
+const tonyVuA = {};
 const TONY_IDEES = ["Je fais quoi aujourd'hui ?", "Je monte les charges ?", "Peu d'énergie : j'allège ?"];
+const cleClaude = () => lire("carnet:cle-claude", "") || "";
+// Le jour de Tony : il change à 4 h, pas à minuit (une séance tardive reste dans le fil de sa journée).
+const jourTony = () => jourDeTs(Date.now() - 4 * 36e5);
+const heureCourte = () => new Date().toTimeString().slice(0, 5);
 
 function seanceDeTony() {
   if (!doc) return "";
@@ -4807,60 +4799,100 @@ function seanceDeTony() {
   return seancePourTony(doc, { faites, prevues, reste: exosAffiches(doc).filter(resteSeries),
     format: (xs) => (xs.some((x) => x.u === "s") ? xs.map((x) => `${x.r} s`).join(", ") : formatSeries(xs.map((x) => [x.c, x.r]), xs.map((x) => x.e ?? null))) });
 }
+// Ce que Tony sait de l'utilisateur : programme, séances récentes, niveaux, récupération et santé, en texte.
+function contexteDeTony() {
+  const L = [`Nous sommes le ${JOURS[new Date().getDay()]} ${jour}, il est ${heureCourte()}.`];
+  const pc = poidsCorps(), pes = pesees().at(-1);
+  L.push(pes ? `Poids : ${virgule(pes[1])} kg (pesée du ${jj(pes[0])}).` : `Poids : pas de pesée notée${reglages().poidsCorps ? ` (environ ${reglages().poidsCorps} kg selon les réglages)` : ""}.`);
+  const prog = lireProgramme();
+  L.push("", `Programme (rotation Push → Pull → Legs ; séance du jour selon la rotation : ${prochaine()}) :`);
+  for (const t of SEANCES) L.push(`- ${t} : ${prog[t].map((e) => `${e.nom} ${e.series}×${e.reps}${e.ss ? ` (superset avec ${e.ss})` : ""}`).join(" ; ")}`);
+  const passees = toutesSeances().filter((x) => x.jour < jour && x.exos?.some((e) => e.series?.length)).slice(0, 12);
+  L.push("", passees.length ? "Séances récentes (la plus récente d'abord ; charge×répétitions, @réserve) :" : "Aucune séance passée notée pour l'instant.");
+  for (const x of passees) {
+    L.push(`${x.jour} · ${x.type}${x.hp ? " (hors progression)" : ""}`);
+    for (const e of x.exos) if (e.series?.length) L.push(`  - ${e.nom} : ${e.series.some((y) => y.u === "s") ? e.series.map((y) => `${y.r} s`).join(", ") : formatSeries(e.series.map((y) => [y.c, y.r]), e.series.map((y) => y.e ?? null))}${e.note ? ` (note : ${e.note})` : ""}`);
+    if (x.note) L.push(`  note : ${x.note}`);
+  }
+  const ex = Object.entries(excuses()).filter(([d]) => d >= new Date(Date.parse(jour) - 30 * 864e5).toISOString().slice(0, 10));
+  if (ex.length) L.push("", `Jours excusés (30 jours) : ${ex.map(([d, t]) => `${d} ${t}`).join(", ")}`);
+  try {
+    const nv = niveauxExos(progresExos());
+    const lignes = Object.entries(nv).filter(([, v]) => v).map(([n, v]) => `${n} : ${texteNote(v.note)}`);
+    if (lignes.length) L.push("", `Niveaux de force estimés (barèmes strengthlevel, poids ${virgule(pc)} kg) : ${lignes.join(" ; ")}`);
+  } catch {}
+  const rc = Object.entries(recup()).filter(([, f]) => f >= 0.25);
+  L.push("", rc.length ? `Récupération : encore fatigués : ${rc.map(([g, f]) => `${g} ${Math.round(f * 100)} %`).join(", ")}` : "Récupération : muscles récupérés.");
+  const J = (ctx?.jours || []).slice(-7);
+  if (J.length) {
+    L.push("", "Bracelet Garmin (via Santé) sur les derniers jours :");
+    for (const d of J) L.push(`- ${d.j} : ${[d.sommeil != null ? `sommeil ${hm(d.sommeil)}` : "", d.fc != null ? `FC repos ${d.fc}` : "", d.vfc != null ? `VFC ${d.vfc} ms` : "", d.pas != null ? `${d.pas} pas` : ""].filter(Boolean).join(", ") || "rien"}`);
+  }
+  const jr = journalDuJour();
+  const res = ["Énergie", "Humeur"].filter((k) => jr[k] != null).map((k) => `${k.toLowerCase()} ${jr[k]}/5`);
+  if (res.length || jr.Note) L.push("", `Ressenti du jour : ${res.join(", ")}${jr.Note ? ` ; note : ${jr.Note}` : ""}`);
+  return L.join("\n");
+}
 function direATony(texte, genre = "dire") {
   texte = String(texte ?? "").trim().slice(0, 4000);
   if (genre === "dire" && !texte) return false;
   const uid = `${Date.now().toString(36)}-${nouvelId()}${nouvelId()}`;
-  // Un message refusé par la base est remplacé par le suivant.
-  tonyEnvois = [...tonyEnvois.filter((m) => !m.refus), { uid, genre, texte, seance: genre === "dire" ? seanceDeTony() : "", t: Date.now() }];
+  // Un message refusé est remplacé par le suivant.
+  tonyEnvois = [...tonyEnvois.filter((m) => !m.refus), { uid, genre, texte, t: Date.now() }];
   ecrire("carnet:tony-envois", tonyEnvois);
   majTony(true); passerTony();
   return true;
 }
+function docTony() {
+  const jt = jourTony();
+  if (tonyEtat.doc?.jour !== jt) tonyEtat = { doc: { jour: jt, fil: [], humeur: tonyEtat.doc?.humeur || null }, attente: [] };
+  return tonyEtat.doc;
+}
+function garderTony() { ecrire("carnet:tony", tonyEtat); ecrire("carnet:tony-envois", tonyEnvois); }
 async function passerTony() {
-  if (!cle) return;
   if (tonyPasse) { tonyRelancer = true; return; }
   tonyPasse = true; clearTimeout(tonyMinuteur);
-  try {
-    for (const m of tonyEnvois.filter((x) => !x.refus)) {
-      try {
-        await api("carnet_tony_dire", { p_uid: m.uid, p_genre: m.genre, p_texte: m.texte, p_seance: m.seance || null });
-      } catch (e) {
-        if (!TONY_REFUS[e.code]) throw e;
-        tonyEnvois = tonyEnvois.map((x) => (x.uid === m.uid ? { ...x, refus: TONY_REFUS[e.code] } : x));
-        ecrire("carnet:tony-envois", tonyEnvois);
-        continue;
-      }
-      tonyEnvois = tonyEnvois.filter((x) => x.uid !== m.uid);
-      tonyEtat = { ...tonyEtat, attente: [...(tonyEtat.attente || []), { uid: m.uid, genre: m.genre, texte: m.texte, depose: new Date().toISOString(), pris: null }] };
-      ecrire("carnet:tony", tonyEtat); ecrire("carnet:tony-envois", tonyEnvois);
-      majTony();
+  docTony();
+  for (const m of tonyEnvois.filter((x) => !x.refus)) {
+    const d = docTony();
+    if (m.genre === "nouvelle") {
+      tonyEtat = { doc: { jour: d.jour, fil: [], humeur: d.humeur }, attente: [] };
+      tonyEnvois = tonyEnvois.filter((x) => x.uid !== m.uid); garderTony(); continue;
     }
-    const r = await api("carnet_tony_lire", { p_maj: tonyEtat.doc ? tonyEtat.maj ?? null : null });
-    if (r) { tonyEtat = { doc: r.doc ?? (r.maj ? tonyEtat.doc : null) ?? null, maj: r.maj ?? null, attente: r.attente || [] }; ecrire("carnet:tony", tonyEtat); }
-    tonyPanne = "";
-  } catch (e) {
-    tonyPanne = e.code ? "la base a refusé l'échange" : "pas de réseau";
-    console.warn("Tony injoignable", e.message);
+    if (!cleClaude()) {
+      tonyEnvois = tonyEnvois.map((x) => (x.uid === m.uid ? { ...x, refus: "ajoute ta clé API Claude dans Réglages (onglet Séance, en bas)" } : x));
+      garderTony(); continue;
+    }
+    // Pris : « Tony écrit… » s'affiche (attente avec pris), le message quitte la file d'envoi.
+    tonyEnvois = tonyEnvois.filter((x) => x.uid !== m.uid);
+    tonyEtat.attente = [{ uid: m.uid, genre: m.genre, texte: m.texte, depose: new Date(m.t).toISOString(), pris: new Date().toISOString() }];
+    delete d.erreur; garderTony(); majTony(true);
+    try {
+      const r = await repondreTony({ cleApi: cleClaude(), fil: d.fil.slice(), message: m.texte, contexte: contexteDeTony(), seance: seanceDeTony() });
+      d.fil.push({ qui: "moi", texte: m.texte, heure: heureDe(m.t) }, { qui: "tony", texte: r.texte, heure: heureCourte() });
+      d.humeur = r.humeur; tonyPanne = "";
+    } catch (e) {
+      console.warn("Tony n'a pas répondu", e.message);
+      if (e.reseau) { tonyPanne = "pas de réseau"; tonyEnvois = [{ ...m }, ...tonyEnvois]; }
+      else d.erreur = { texte: m.texte, heure: heureDe(m.t), raison: e.message };
+    }
+    tonyEtat.attente = []; garderTony(); majTony();
+    if (tonyPanne) break;
   }
   tonyPasse = false;
   majTony();
   if (tonyRelancer) { tonyRelancer = false; passerTony(); } else programmerTony();
 }
-// Toutes les 3 s tant qu'une réponse est attendue (même sur un autre onglet : la pastille la signale), 15 s onglet
-// ouvert ; rien sinon, ni page cachée (visibilitychange relance).
+const heureDe = (t) => new Date(t).toTimeString().slice(0, 5);
+// Rien à interroger : Tony répond dans l'appel même. On ne réessaie que les messages restés faute de réseau.
 function programmerTony() {
   clearTimeout(tonyMinuteur);
-  const attend = attendTony(tonyEtat, tonyEnvois);
-  if (!cle || document.hidden || (onglet !== "tony" && !attend)) return;
-  tonyMinuteur = setTimeout(passerTony, tonyPanne ? 8000 : attend ? 3000 : 15000);
+  if (tonyPanne && tonyEnvois.some((m) => !m.refus) && !document.hidden) tonyMinuteur = setTimeout(passerTony, 15000);
 }
 function suiviTony(m) {
   if (m.suivi === "refus") return `Pas envoyé : ${esc(m.refus)}`;
   if (m.suivi === "envoi") return tonyPanne ? `Pas encore parti : ${tonyPanne}. Il partira tout seul.` : "Envoi…";
-  if (m.suivi !== "depose") return "";
-  tonyVuA[m.uid] ||= Date.now();
-  return Date.now() - tonyVuA[m.uid] > 30000 ? "Envoyé. Le serveur de Tony ne répond pas encore, il le lira à son retour." : "Envoyé";
+  return "";
 }
 function filTony() {
   const M = messagesTony(tonyEtat, tonyEnvois), v = visageTony(tonyEtat.doc?.humeur), mot = tonyEtat.doc?.mot, err = erreurTony(tonyEtat, tonyEnvois);
@@ -4892,7 +4924,7 @@ function majTony(enBas = false) {
   const v = visageTony(tonyEtat.doc?.humeur), ecrit = messagesTony(tonyEtat, tonyEnvois).some((m) => m.suivi === "ecrit");
   if ($("#t-visage").dataset.image !== v.image) { $("#t-visage").dataset.image = v.image; $("#t-visage").src = v.image; $("#t-visage").alt = `Tony, ${v.libelle}`; }
   el.classList.toggle("ecrit", ecrit);
-  $("#t-etat").textContent = ecrit ? "lit tes données et te répond…" : tonyPanne ? `hors ligne : ${tonyPanne}` : v.raison || "ton coach";
+  $("#t-etat").textContent = ecrit ? "lit tes données et te répond…" : tonyPanne ? `hors ligne : ${tonyPanne}` : !cleClaude() ? "clé API à ajouter dans Réglages" : v.raison || "ton coach";
   $("#t-nouvelle").textContent = tonyConfirme ? "Tout effacer ?" : "Nouvelle";
   $("#t-nouvelle").hidden = !messagesTony(tonyEtat, tonyEnvois).length;
   const fil = $("#t-fil"), h = filTony(), bas = enBas || fil.scrollHeight - fil.scrollTop - fil.clientHeight < 80;
@@ -4926,7 +4958,7 @@ function clicTony(t) {
   else if (t.hasAttribute("data-tony-envoyer")) envoyerSaisieTony();
   else if (t.hasAttribute("data-tony-nouvelle")) {
     clearTimeout(tonyConfirme);
-    if (tonyConfirme) { tonyConfirme = 0; direATony("", "nouvelle"); }
+    if (tonyConfirme) { tonyConfirme = 0; tonyEnvois = []; direATony("", "nouvelle"); }
     else { tonyConfirme = setTimeout(() => { tonyConfirme = 0; majTony(); }, 3000); majTony(); }
   }
 }
@@ -4941,7 +4973,152 @@ $("#t-texte").addEventListener("keydown", (ev) => {
 });
 $("#t-texte").value = lire("carnet:tony-brouillon", "");   // un message commencé survit à un rechargement
 window.addEventListener("online", passerTony);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && (onglet === "tony" || attendTony(tonyEtat, tonyEnvois))) passerTony(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && tonyEnvois.some((m) => !m.refus)) passerTony(); });
+
+// ───────────────────────────────────────── réglages : programme, Tony, sauvegarde
+
+// Le programme Push / Pull / Legs se modifie ici (carnet:programme) : ce que faisait programme.md sur le PC de Bruce.
+// Chaque changement est écrit tout de suite ; le contexte est reconstruit à la fermeture (charger).
+let regOnglet = "push", regCherche = null, regNouveau = null, regEfface = 0, regImport = null;
+const progEcrit = (p) => ecrire("carnet:programme", programmeValide(p));
+function ouvrirReglages() { regCherche = null; regNouveau = null; dessinerReglages(); $("#reglages").showModal(); }
+function fermerReglages() { $("#reglages").close(); charger(); dessiner(); }
+const plat = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+function htmlProgramme() {
+  const prog = lireProgramme(), l = prog[regOnglet];
+  let h = `<div class="periode">${SEANCES.map((t) => `<button data-reg-onglet="${t}" class="${t === regOnglet ? "choisi" : ""}">${t} <small>${prog[t].length}</small></button>`).join("")}</div>`;
+  h += l.map((e, i) => `<div class="reg-exo"><div class="reg-nom"><b>${esc(e.nom)}</b><span class="sous">${esc(groupeDe(e.nom) || "muscle ?")}</span></div>
+    <div class="reg-ctrl"><span class="reg-pm"><button data-reg-pm="series" data-i="${i}" data-d="-1" aria-label="une série de moins">−</button><b>${e.series}</b><small>séries</small><button data-reg-pm="series" data-i="${i}" data-d="1" aria-label="une série de plus">+</button></span>
+      <span class="reg-pm"><button data-reg-pm="reps" data-i="${i}" data-d="-1" aria-label="une répétition de moins">−</button><b>${e.reps}</b><small>rép.</small><button data-reg-pm="reps" data-i="${i}" data-d="1" aria-label="une répétition de plus">+</button></span></div>
+    <div class="reg-ctrl"><button data-reg-monte="${i}" ${i ? "" : "disabled"} aria-label="monter">↑</button><button data-reg-descend="${i}" ${i < l.length - 1 ? "" : "disabled"} aria-label="descendre">↓</button>
+      <select data-reg-ss="${i}" aria-label="superset"><option value="">sans superset</option>${l.filter((x) => x.nom !== e.nom).map((x) => `<option value="${esc(x.nom)}" ${e.ss === x.nom ? "selected" : ""}>⚡ avec ${esc(x.nom)}</option>`).join("")}</select>
+      <button data-reg-retire="${i}" class="reg-retire" aria-label="retirer">✕</button></div></div>`).join("");
+  if (regCherche == null) h += `<button class="lien" data-reg-ajout>+ Ajouter un exercice à ${regOnglet}</button>`;
+  else {
+    const q = plat(regCherche.trim());
+    const deja = new Set(l.map((e) => e.nom));
+    const tous = [...CATALOGUE, ...Object.entries(lire("carnet:exos-perso", {})).map(([nom, x]) => ({ nom, ...x }))];
+    const trouves = tous.filter((x) => !deja.has(x.nom) && (!q || plat(x.nom).includes(q) || plat(x.alias).includes(q) || plat(x.groupe).includes(q)))
+      .sort((a, b) => (a.seance === regOnglet ? 0 : 1) - (b.seance === regOnglet ? 0 : 1)).slice(0, 40);
+    h += `<div class="carte"><input id="reg-cherche" placeholder="Chercher : couché, curl, dos…" value="${esc(regCherche)}" autocomplete="off">
+      <div class="reg-choix">${trouves.map((x) => `<button data-reg-choix="${esc(x.nom)}">${esc(x.nom)} <small class="sous">${esc(x.groupe || "")}</small></button>`).join("")}
+      ${q && !tous.some((x) => plat(x.nom) === q) ? `<button data-reg-nouveau="${esc(regCherche.trim())}">+ Créer « ${esc(regCherche.trim())} »</button>` : ""}</div>
+      ${regNouveau ? `<div class="sous">Muscle principal de « ${esc(regNouveau)} » :</div><div class="motifs">${GROUPES.map((g) => `<button data-reg-groupe="${esc(g)}">${esc(g)}</button>`).join("")}</div>` : ""}
+      <button class="lien" data-reg-ajout-fin>Fermer la recherche</button></div>`;
+  }
+  return h;
+}
+function dessinerReglages() {
+  const R = reglages(), cleT = cleClaude();
+  const h = `<div class="reg-tete"><b>Réglages</b><button class="lien" data-reg-fermer>Fermer</button></div>
+    <h3>Programme</h3><div class="sous">Rotation Push → Pull → Legs. Séries × répétitions visées : la charge suit d'elle-même (réserve notée à chaque série).</div>
+    ${htmlProgramme()}
+    <h3>Coach Tony</h3>
+    <div class="sous">Tony répond par l'API Claude (${esc(MODELE_TONY)}), avec ta clé à toi : crée-la sur <b>console.anthropic.com</b> › API Keys (payant à l'usage, quelques centimes par échange). Elle reste sur ce téléphone et n'est envoyée qu'à Anthropic, avec tes séances et tes données de santé pour que Tony te réponde.</div>
+    <div class="ligne2"><input id="reg-cle" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${cleT ? "clé enregistrée (••••" + esc(cleT.slice(-4)) + ")" : "sk-ant-…"}"><button data-reg-cle>${cleT ? "Remplacer" : "Enregistrer"}</button></div>
+    ${cleT ? `<button class="lien petit" data-reg-cle-retire>Retirer la clé</button>` : ""}
+    <h3>Repères</h3>
+    <div class="reg-champs">
+      <label>Poids de corps (sans pesée) <input id="reg-poids" inputmode="decimal" value="${esc(R.poidsCorps ?? "")}" placeholder="kg"></label>
+      <label>Haltères les plus lourds de ta salle <input id="reg-halteres" inputmode="decimal" value="${esc(R.halteresMax ?? "")}" placeholder="kg (facultatif)"></label>
+      <label>Sommeil visé <input id="reg-sommeil" inputmode="decimal" value="${esc(R.sommeilCible ? virgule(R.sommeilCible / 60) : "")}" placeholder="7,5 h"></label>
+      <label>Pas par jour visés <input id="reg-pas" inputmode="numeric" value="${esc(R.pasCible ?? "")}" placeholder="8000"></label>
+    </div><div class="ligne2"><button data-reg-reperes>Enregistrer les repères</button></div>
+    <h3>Sauvegarde</h3>
+    <div class="sous">Tout est sur ce téléphone, nulle part ailleurs. Exporte de temps en temps (Fichiers, iCloud Drive) ; l'import remplace tout.</div>
+    <div class="ligne2"><button data-reg-export>Exporter</button><button data-reg-import>${regImport ? "Confirmer : tout remplacer" : "Importer…"}</button></div>
+    <button class="lien petit" data-reg-efface>${regEfface ? "Toucher encore pour tout effacer (séances comprises)" : "Tout effacer"}</button>
+    <p class="sous">D'après le carnet de Bruce (github.com/BruceMong/FitTracking). Fiches : free-exercise-db (domaine public) ; silhouette : MuscleMap (MIT) ; niveaux et carte : idées de RepLog.</p>`;
+  const el = $("#reglages-corps"), y = el.scrollTop;
+  el.innerHTML = h; el.scrollTop = y;
+  const c = $("#reg-cherche");
+  if (c) { c.oninput = () => { regCherche = c.value; regNouveau = null; const pos = c.selectionStart; dessinerReglages(); const n = $("#reg-cherche"); n.focus(); n.setSelectionRange(pos, pos); }; }
+}
+function exporter() {
+  const cles = {};
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("carnet:") && k !== "carnet:cle-claude") cles[k] = localStorage.getItem(k); }
+  const texte = JSON.stringify({ format: "fittracking-1", date: new Date().toISOString(), cles });
+  const nom = `fittracking-${jour}.json`, f = new File([texte], nom, { type: "application/json" });
+  if (navigator.canShare?.({ files: [f] })) { navigator.share({ files: [f], title: nom }).catch(() => {}); return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = nom; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+$("#fichier-sauvegarde").addEventListener("change", async (ev) => {
+  const f = ev.target.files?.[0]; ev.target.value = "";
+  if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (j?.format !== "fittracking-1" || typeof j.cles !== "object") throw new Error("format");
+    regImport = j; dessinerReglages();
+    toast(`Sauvegarde du ${jj(j.date.slice(0, 10))} : ${Object.keys(j.cles).filter((k) => k.startsWith("carnet:seance:")).length} séances. Touche « Confirmer » pour tout remplacer.`);
+  } catch { toast("Ce fichier n'est pas une sauvegarde FitTracking"); }
+});
+$("#reglages").addEventListener("click", (ev) => {
+  const t = ev.target.closest("button");
+  if (!t) { if (ev.target === $("#reglages")) fermerReglages(); return; }
+  const prog = lireProgramme(), l = prog[regOnglet], i = Number(t.dataset.i ?? t.dataset.regMonte ?? t.dataset.regDescend ?? t.dataset.regRetire);
+  if (t.hasAttribute("data-reg-fermer")) { fermerReglages(); return; }
+  else if (t.dataset.regOnglet) { regOnglet = t.dataset.regOnglet; regCherche = null; regNouveau = null; }
+  else if (t.dataset.regPm) { const k = t.dataset.regPm; l[i][k] += Number(t.dataset.d); progEcrit(prog); }
+  else if (t.dataset.regMonte != null) { [l[i - 1], l[i]] = [l[i], l[i - 1]]; progEcrit(prog); }
+  else if (t.dataset.regDescend != null) { [l[i + 1], l[i]] = [l[i], l[i + 1]]; progEcrit(prog); }
+  else if (t.dataset.regRetire != null) {
+    const [x] = l.splice(i, 1);
+    for (const y of l) if (y.ss === x.nom) delete y.ss;
+    progEcrit(prog); toast(`${x.nom} retiré de ${regOnglet} (son historique reste)`);
+  }
+  else if (t.hasAttribute("data-reg-ajout")) { regCherche = ""; dessinerReglages(); $("#reg-cherche")?.focus(); return; }
+  else if (t.hasAttribute("data-reg-ajout-fin")) { regCherche = null; regNouveau = null; }
+  else if (t.dataset.regChoix) {
+    const x = CATALOGUE.find((y) => y.nom === t.dataset.regChoix);
+    l.push({ nom: t.dataset.regChoix, series: x?.schema.series || 3, reps: x?.schema.reps || 10 });
+    progEcrit(prog); regCherche = null;
+  }
+  else if (t.dataset.regNouveau) { regNouveau = t.dataset.regNouveau; }
+  else if (t.dataset.regGroupe && regNouveau) {
+    ecrire("carnet:exos-perso", { ...lire("carnet:exos-perso", {}), [regNouveau]: { groupe: t.dataset.regGroupe, secondaires: [], seance: regOnglet } });
+    l.push({ nom: regNouveau, series: 3, reps: 10 }); progEcrit(prog); regCherche = null; regNouveau = null;
+  }
+  else if (t.hasAttribute("data-reg-cle")) {
+    const v = $("#reg-cle").value.trim();
+    if (!/^sk-ant-\S{20,}$/.test(v)) { toast("Ce n'est pas une clé API Anthropic (elle commence par sk-ant-)"); return; }
+    ecrire("carnet:cle-claude", v); toast("Clé enregistrée : Tony peut répondre");
+    tonyEnvois = tonyEnvois.map((m) => { const { refus, ...r } = m; return r; }); ecrire("carnet:tony-envois", tonyEnvois);
+  }
+  else if (t.hasAttribute("data-reg-cle-retire")) { localStorage.removeItem("carnet:cle-claude"); toast("Clé retirée de ce téléphone"); }
+  else if (t.hasAttribute("data-reg-reperes")) {
+    const n = (id) => { const v = parseFloat(($(id).value || "").replace(",", ".")); return Number.isFinite(v) && v > 0 ? v : null; };
+    const som = n("#reg-sommeil");
+    ecrire("carnet:reglages", { ...lire("carnet:reglages", {}), poidsCorps: n("#reg-poids"), halteresMax: n("#reg-halteres"),
+      sommeilCible: som ? Math.round(som * 60) : null, pasCible: n("#reg-pas") ? Math.round(n("#reg-pas")) : null });
+    if (n("#reg-halteres")) PLAFONDS["haltère"] = n("#reg-halteres"); else delete PLAFONDS["haltère"];
+    toast("Repères enregistrés");
+  }
+  else if (t.hasAttribute("data-reg-export")) { exporter(); return; }
+  else if (t.hasAttribute("data-reg-import")) {
+    if (!regImport) { $("#fichier-sauvegarde").click(); return; }
+    for (const k of Object.keys(localStorage)) if (k.startsWith("carnet:") && k !== "carnet:cle-claude") localStorage.removeItem(k);
+    for (const [k, v] of Object.entries(regImport.cles)) if (k.startsWith("carnet:")) localStorage.setItem(k, v);
+    location.reload(); return;
+  }
+  else if (t.hasAttribute("data-reg-efface")) {
+    if (!regEfface) { regEfface = setTimeout(() => { regEfface = 0; dessinerReglages(); }, 4000); }
+    else { for (const k of Object.keys(localStorage)) if (k.startsWith("carnet:")) localStorage.removeItem(k); location.reload(); return; }
+  }
+  dessinerReglages();
+});
+$("#reglages").addEventListener("change", (ev) => {
+  const sel = ev.target.closest("[data-reg-ss]");
+  if (!sel) return;
+  const prog = lireProgramme(), l = prog[regOnglet], e = l[Number(sel.dataset.regSs)];
+  for (const y of l) if (y.ss === e.nom || (e.ss && y.nom === e.ss)) delete y.ss;   // une paire à la fois
+  delete e.ss;
+  if (sel.value) { e.ss = sel.value; const p = l.find((y) => y.nom === sel.value); for (const y of l) if (y.ss === p.nom) delete y.ss; p.ss = e.nom; }
+  progEcrit(prog); dessinerReglages();
+});
+$("#reglages").addEventListener("cancel", () => setTimeout(() => { charger(); dessiner(); }, 0));
+$("#o-reglages").addEventListener("click", ouvrirReglages);
 
 // ───────────────────────────────────────── démarrage
 

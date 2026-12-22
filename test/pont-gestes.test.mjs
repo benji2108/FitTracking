@@ -507,18 +507,6 @@ test("un geste qui lève puis un sauver() qui lève : le lot continue, acquitté
 
 // ── Relecture finale de la branche.
 
-test("sans clé : les gestes attendent dans la file du pont ; la clé collée, ils sont appliqués et acquittés", async () => {
-  const b = await chargerCarnet({ stockage: avecCtx(), pont: {} }); await b.attendre();
-  await recevoir(b, geste(N, "appui", { a: appui(0) }));
-  assert.equal(series(b).length, 0);
-  assert.deepEqual(b.pont.acquis, []);
-  assert.ok(!b.pont.appels.includes("prendreMessages"));
-  assert.equal(b.json(`collerCle("abcdefghijklmnopqrstu")`), true);
-  await b.attendre(); await b.attendre();
-  assert.equal(series(b).length, 1);
-  assert.deepEqual(b.pont.acquis, [1]);
-});
-
 test("annuler un échauffement de la montre : il revient dans le plan", async () => {
   const IDE = `${JOUR}|${DC}|e0`;
   const b = await carnet({ stockage: avecCle({ "carnet:saisie:2026-11-09": { [DC]: { edits: {}, extra: 0, ech: 1, echEdits: {} } } }) });

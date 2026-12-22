@@ -53,91 +53,98 @@ test("séance jointe : rien sans série notée, sinon l'essentiel du jour", () =
     "2026-12-10 · push · séance en cours, 2 séries faites sur 10\n- A : 30×6, 30×5 (hors progression)\nEncore à faire : Dips\nNote de la séance : mal dormi");
 });
 
-// ── le vrai app.js
+// ── le vrai app.js : Tony répond par l'API Claude (coach.js), remplacée ici par une réponse jouée.
 
-const CLE = { "carnet:cle": "cle-de-test-1234567890" };
+const CLE = { "carnet:cle-claude": "sk-ant-cle-de-test-1234567890abcdef" };
 const fil = (b) => b.evaluer(`$("#t-fil").innerHTML`);
 const ouvrir = async (b) => { b.evaluer(`onglet = "tony"; dessiner()`); await b.attendre(); };
-function base() {   // la base et le serveur : repondre(texte) joue tony-telephone
-  const s = { doc: null, maj: null, attente: [], recus: [], coupee: false };
-  s.reponses = {
-    carnet_tony_dire: (p) => {
-      if (s.coupee) throw new TypeError("réseau");
-      if (!s.recus.some((x) => x.p_uid === p.p_uid)) { s.recus.push(p); s.attente.push({ uid: p.p_uid, genre: p.p_genre, texte: p.p_texte, depose: "2026-11-09T16:00:00Z", pris: null }); }
-      if (s.accusePerdu) { s.accusePerdu = false; throw new TypeError("réseau"); }
-      return 1;
-    },
-    carnet_tony_lire: (p) => { if (s.coupee) throw new TypeError("réseau"); return { maj: s.maj, doc: p.p_maj === s.maj ? null : s.doc, attente: s.attente }; },
-  };
-  s.repondre = (texte) => { const m = s.attente.shift(); s.doc = { jour: "2026-11-09", fil: [...(s.doc?.fil || []), B(m.texte), T(texte)] }; s.maj = `maj-${s.doc.fil.length}`; };
-  return s;
+// Tony joué : chaque appel est gardé (b.json("__appels")) ; `reponse` : texte rendu, ou une erreur à lever.
+function jouerTony(b, reponse = "Vas-y.") {
+  b.evaluer(`globalThis.__appels = []; globalThis.__reponse = ${JSON.stringify(reponse)};
+    repondreTony = async (a) => { __appels.push(a);
+      const r = globalThis.__reponse;
+      if (r && r.erreur) throw Object.assign(new Error(r.erreur), { reseau: !!r.reseau });
+      return { texte: r, humeur: { expression: "content", raison: "bonne question" } }; };`);
 }
 
-test("appli : message envoyé, pris, répondu ; la réponse est mise en forme et échappée", async () => {
-  const s = base(), b = await chargerCarnet({ stockage: CLE, reponses: s.reponses });
+test("appli : message envoyé, répondu ; la réponse est mise en forme et échappée, l'humeur change le portrait", async () => {
+  const b = await chargerCarnet({ stockage: CLE });
+  jouerTony(b, "**32,5 kg** <script>");
   await ouvrir(b);
   assert.match(fil(b), /data-tony-idee/);
   b.evaluer(`direATony("Je monte <b>?")`); await b.attendre();
-  assert.equal(s.recus.length, 1);
-  assert.equal(s.recus[0].p_seance, null);
-  assert.match(fil(b), /Je monte &lt;b&gt;\?.*Envoyé/s);
-  s.attente[0].pris = "x"; b.evaluer("passerTony()"); await b.attendre();
-  assert.match(fil(b), /Tony écrit/);
-  s.repondre("**32,5 kg** <script>"); b.evaluer("passerTony()"); await b.attendre();
+  assert.equal(b.json("__appels.length"), 1);
+  assert.equal(b.json("__appels[0].message"), "Je monte <b>?");
+  assert.match(fil(b), /Je monte &lt;b&gt;\?/);
   assert.match(fil(b), /<b>32,5 kg<\/b> &lt;script&gt;/);
   assert.doesNotMatch(fil(b), /Tony écrit/);
+  assert.equal(b.json("tonyEtat.doc.humeur.expression"), "content");
   assert.equal(b.json("tonyLu"), b.json("marqueTony(tonyEtat)"));
+  // Le deuxième message emporte le fil du jour.
+  b.evaluer(`direATony("Et demain ?")`); await b.attendre();
+  assert.deepEqual(b.json("__appels[1].fil.map((m) => m.qui)"), ["moi", "tony"]);
+});
+
+test("appli : sans clé API, le message n'est pas envoyé et l'appli dit où la mettre", async () => {
+  const b = await chargerCarnet({});
+  jouerTony(b);
+  await ouvrir(b); b.evaluer(`direATony("allo")`); await b.attendre();
+  assert.equal(b.json("__appels.length"), 0);
+  assert.match(fil(b), /Pas envoyé : ajoute ta clé API Claude dans Réglages/);
 });
 
 test("appli : sans réseau, le message est gardé, survit au rechargement et part une seule fois", async () => {
-  const s = base(); s.coupee = true;
-  const b = await chargerCarnet({ stockage: CLE, reponses: s.reponses });
+  const b = await chargerCarnet({ stockage: CLE });
+  jouerTony(b, { erreur: "pas de réseau", reseau: true });
   await ouvrir(b); b.evaluer(`direATony("allo")`); await b.attendre();
-  assert.match(fil(b), /Pas encore parti/);
-  s.coupee = false; s.accusePerdu = true;   // reçu par la base, mais l'accusé se perd
-  const b2 = await chargerCarnet({ stockage: b.stockage(), reponses: s.reponses });
-  await ouvrir(b2);
-  assert.equal(b2.json("tonyEnvois.length"), 1);
-  b2.evaluer("passerTony()"); await b2.attendre();
-  assert.equal(s.recus.length, 1);
+  assert.match(fil(b), /Pas encore parti : pas de réseau/);
+  assert.equal(b.json("tonyEnvois.length"), 1);
+  const b2 = await chargerCarnet({ stockage: b.stockage() });
+  jouerTony(b2, "Reçu.");
+  await ouvrir(b2); await b2.attendre();
+  assert.equal(b2.json("__appels.length"), 1);
   assert.equal(b2.json("tonyEnvois.length"), 0);
   assert.equal((fil(b2).match(/allo/g) || []).length, 1);
+  assert.match(fil(b2), /Reçu\./);
 });
 
-test("appli : les séries du jour partent avec le message", async () => {
-  const s = base(), doc = { jour: "2026-11-09", type: "push", exos: [{ nom: "Développé couché guidé", series: [{ c: 32.5, r: 6, e: 2, t: "16:50" }] }], note: "" };
-  const b = await chargerCarnet({ stockage: { ...CLE, "carnet:seance:2026-11-09": { doc, sale: false } }, reponses: s.reponses });
-  b.evaluer(`direATony("et là ?")`); await b.attendre();
-  assert.match(s.recus[0].p_seance, /séance en cours.*\n- Développé couché guidé : 32,5×6@2/);
-});
-
-test("appli : un refus de la base est dit et ne bloque pas le message suivant", async () => {
-  const s = base(), dire = s.reponses.carnet_tony_dire;
-  s.reponses.carnet_tony_dire = () => { throw { status: 400, code: "54000", message: "plein" }; };
-  const b = await chargerCarnet({ stockage: CLE, reponses: s.reponses });
+test("appli : une erreur de l'API est dite avec sa raison, et « Renvoyer » repose la question", async () => {
+  const b = await chargerCarnet({ stockage: CLE });
+  jouerTony(b, { erreur: "clé API refusée : vérifie-la dans Réglages" });
   await ouvrir(b); b.evaluer(`direATony("un")`); await b.attendre();
-  assert.match(fil(b), /Pas envoyé : trop de messages/);
-  s.reponses.carnet_tony_dire = dire;
-  b.evaluer(`direATony("deux")`); await b.attendre();
-  assert.deepEqual(s.recus.map((x) => x.p_texte), ["deux"]);
+  assert.match(fil(b), /Tony n'a pas pu répondre \(clé API refusée/);
+  assert.match(fil(b), /data-tony-renvoyer/);
+  b.evaluer(`globalThis.__reponse = "Ok."; clicTony({ dataset: {}, hasAttribute: (a) => a === "data-tony-renvoyer" })`); await b.attendre();
+  assert.equal(b.json("__appels.at(-1).message"), "un");
+  assert.doesNotMatch(fil(b), /n'a pas pu répondre/);
 });
 
-test("appli : hors de l'onglet, la base n'est relue que si une réponse est attendue ; elle reste alors non lue", async () => {
-  const s = base(), b = await chargerCarnet({ stockage: CLE, reponses: s.reponses });
-  await b.attendre();
-  assert.equal(b.appels.filter((a) => a.fonction.startsWith("carnet_tony")).length, 0);
-  await ouvrir(b); b.evaluer(`direATony("alors ?")`); await b.attendre();
-  b.evaluer(`onglet = "sante"; dessiner()`);
-  s.repondre("Voilà."); b.evaluer("passerTony()"); await b.attendre();
-  assert.notEqual(b.json("tonyLu"), b.json("marqueTony(tonyEtat)"));
-  await ouvrir(b);
-  assert.equal(b.json("tonyLu"), b.json("marqueTony(tonyEtat)"));
+test("appli : les séries du jour et le contexte (programme, séances passées) partent avec le message", async () => {
+  const doc = { jour: "2026-11-09", type: "push", exos: [{ nom: "Développé couché guidé", series: [{ c: 32.5, r: 6, e: 2, t: "16:50" }] }], note: "" };
+  const hier = { jour: "2026-11-06", type: "legs", exos: [{ nom: "Presse à cuisses", series: [{ c: 120, r: 10, e: 2, t: "18:00" }] }], note: "jambes lourdes" };
+  const b = await chargerCarnet({ stockage: { ...CLE, "carnet:seance:2026-11-09": { doc, sale: false }, "carnet:seance:2026-11-06": { doc: hier, sale: false } } });
+  jouerTony(b);
+  b.evaluer(`direATony("et là ?")`); await b.attendre();
+  assert.match(b.json("__appels[0].seance"), /séance en cours.*\n- Développé couché guidé : 32,5×6@2/);
+  const c = b.json("__appels[0].contexte");
+  assert.match(c, /push : Développé couché barre 4×6/);
+  assert.match(c, /2026-11-06 · legs\n {2}- Presse à cuisses : 120×10@2\n {2}note : jambes lourdes/);
 });
 
-test("appli : « Nouvelle » demande un second toucher", async () => {
-  const s = base(), b = await chargerCarnet({ stockage: CLE, reponses: s.reponses });
-  await ouvrir(b);
+test("appli : « Nouvelle » demande un second toucher, puis vide le fil", async () => {
+  const b = await chargerCarnet({ stockage: CLE });
+  jouerTony(b, "Salut.");
+  await ouvrir(b); b.evaluer(`direATony("un")`); await b.attendre();
+  assert.equal(b.json("tonyEtat.doc.fil.length"), 2);
   const bouton = `clicTony({ dataset: {}, hasAttribute: (a) => a === "data-tony-nouvelle" })`;
-  b.evaluer(bouton); await b.attendre(); assert.equal(s.recus.length, 0);
-  b.evaluer(bouton); await b.attendre(); assert.equal(s.recus[0].p_genre, "nouvelle");
+  b.evaluer(bouton); await b.attendre(); assert.equal(b.json("tonyEtat.doc.fil.length"), 2);
+  b.evaluer(bouton); await b.attendre(); assert.equal(b.json("tonyEtat.doc.fil.length"), 0);
+});
+
+test("appli : le fil change de jour à 4 h, pas à minuit", async () => {
+  const d = { doc: { jour: "2026-11-08", fil: [{ qui: "moi", texte: "hier", heure: "23:00" }, { qui: "tony", texte: "ok", heure: "23:01" }] }, attente: [] };
+  const tard = await chargerCarnet({ maintenant: "2026-11-09T02:00:00+01:00", stockage: { ...CLE, "carnet:tony": d } });
+  assert.equal(tard.json("docTony().fil.length"), 2);
+  const matin = await chargerCarnet({ maintenant: "2026-11-09T09:00:00+01:00", stockage: { ...CLE, "carnet:tony": d } });
+  assert.equal(matin.json("docTony().fil.length"), 0);
 });

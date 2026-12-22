@@ -7,7 +7,12 @@
 <title>FitTracking</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FitTracking">
+<meta name="format-detection" content="telephone=no">
 <style>
   :root {
     /* Thème repris de l'appli RepLog (github.com/Nerumir/RepLog) : nuit violette, cartes bordées, accent violet,
@@ -865,18 +870,46 @@
   .t-saisie button { flex: none; width: 46px; height: 46px; border: 0; border-radius: 50%; background: var(--plein); color: #fff; display: grid; place-items: center; box-shadow: var(--lueur); }
   /* Une réponse pas encore lue : un point sur l'onglet. */
   #o-tony.neuf::after { content: ""; position: absolute; top: 7px; right: calc(50% - 17px); width: 8px; height: 8px; border-radius: 50%; background: var(--jaune); }
+
+  /* Réglages : plein écran sur iPhone, encoche et barre du bas respectées. */
+  .tete-droite { display: flex; align-items: center; gap: 6px; }
+  #o-reglages { width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--doux); padding: 0; }
+  #o-reglages svg { fill: none; stroke: currentColor; stroke-width: 1.8; }
+  #reglages { width: 100%; max-width: 640px; height: 100%; max-height: none; margin: 0 auto; border-radius: 0; border: 0;
+    padding: calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 24px); overflow-y: auto; }
+  #reglages h3 { font-family: var(--titre); margin: 26px 0 4px; font-size: 18px; }
+  .reg-tete { display: flex; justify-content: space-between; align-items: center; position: sticky; top: calc(-8px - env(safe-area-inset-top));
+    background: var(--carte); z-index: 1; padding: 4px 0; font-family: var(--titre); font-size: 20px; }
+  .reg-exo { border: 1px solid var(--ligne); border-radius: 16px; padding: 10px 12px; margin-top: 8px; background: var(--bg); }
+  .reg-nom { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .reg-ctrl { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+  .reg-ctrl > button, .reg-pm button { width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--carte2); color: var(--texte); font-size: 18px; padding: 0; }
+  .reg-ctrl > button:disabled { opacity: .3; }
+  .reg-pm { display: inline-flex; align-items: center; gap: 6px; } .reg-pm b { min-width: 22px; text-align: center; font-size: 18px; }
+  .reg-pm small { color: var(--doux); margin-right: 4px; }
+  .reg-ctrl select { flex: 1; min-width: 0; height: 40px; border-radius: 10px; border: 1px solid var(--ligne); background: var(--carte2); color: var(--texte); font-size: 14px; padding: 0 8px; }
+  .reg-retire { color: var(--rouge) !important; }
+  .reg-choix { max-height: 40vh; overflow-y: auto; margin-top: 8px; }
+  .reg-choix button { display: block; width: 100%; min-height: 46px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--ligne); color: var(--texte); font-size: 16px; }
+  .reg-champs { display: grid; gap: 10px; margin-top: 8px; }
+  .reg-champs label { display: grid; gap: 4px; font-size: 14px; color: var(--doux); }
+  .reg-champs input, #reglages .ligne2 input, #sante-colle { width: 100%; height: 44px; border-radius: 10px; border: 1px solid var(--ligne); background: var(--bg); color: var(--texte); font-size: 16px; padding: 0 12px; }
+  #sante-colle { height: 90px; padding: 10px 12px; margin-top: 8px; }
+  #reglages .ligne2 button { padding: 0 16px; }
+  #reglages button:focus:not(:focus-visible) { outline: none; }
 </style>
 </head>
 <body>
 <header>
   <h1 id="titre">FitTracking</h1>
-  <span id="etat" class="etat"></span>
+  <span class="tete-droite"><span id="etat" class="etat"></span><button type="button" id="o-reglages" aria-label="Réglages"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></span>
 </header>
 <div class="miniplayer" id="miniplayer"></div>
 <main id="app"></main>
 <div class="version"><span id="version"></span> · <button type="button" id="maj">Mettre à jour</button></div>
 <input type="file" id="fichier-photo" accept="image/*" capture="environment" hidden>
 <input type="file" id="fichier-musique" accept="audio/*,.mp3" multiple hidden>
+<input type="file" id="fichier-sauvegarde" accept="application/json,.json" hidden>
 <audio id="audio" preload="none"></audio>
 <div class="minuteur" id="minuteur">
   <div class="quoi" id="min-quoi"></div>
@@ -892,6 +925,7 @@
   <button class="lien" id="fermer-ajout">Annuler</button>
 </dialog>
 <div id="grand"><i id="g-niveau"></i><div id="g-corps"></div></div>
+<dialog id="reglages"><div id="reglages-corps"></div></dialog>
 <dialog id="feuille" class="feuille"><div id="feuille-corps"></div></dialog>
 <div id="flash"></div>
 <div id="toast" role="status"></div>

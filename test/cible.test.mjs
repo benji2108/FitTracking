@@ -16,14 +16,15 @@ const ctxDe = (nom, S, R, series, rir, plus = {}) => ({
 async function cibleDe(nom, S, R, series, rir, avant = null) {
   const ctx = ctxDe(nom, S, R, series, rir);
   if (avant) ctx.progres = { [nom]: [["2026-11-01", 0, 0, avant]] };
-  const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx } });
+  // Une salle dont les haltères s'arrêtent à 28 kg (Réglages), comme celle de Bruce.
+  const b = await chargerCarnet({ stockage: { "carnet:ctx": ctx, "carnet:reglages": { halteresMax: 28 } } });
   const c = b.json(`cible(${q({ jour: AVANT, series, rir })}, ${q(nom)})`);
   return [c.sens, c.c, c.rs, c.texte];
 }
 
 // Résultats de prescription(occ, S, R, rir, nom) de herdr-sante, textes sans balises.
 test("cible : mêmes résultats que herdr-sante", async () => {
-  assert.deepEqual(await cibleDe("Développé militaire", 4, 6, Array(4).fill([16, 5]), [4, 4, 4, 4]),
+  assert.deepEqual(await cibleDe("Développé épaules haltères", 4, 6, Array(4).fill([16, 5]), [4, 4, 4, 4]),
     ["monte", 18, [6, 6, 6, 6], "5 faites avec 4+ en réserve → un cran : 18 kg, vise 4×6"]);
   assert.deepEqual(await cibleDe("Développé incliné haltères", 4, 6, Array(4).fill([22, 5]), [4, null, 4, 4]),
     ["monte", 24, [6, 6, 6, 6], "5 faites avec 4+ en réserve → un cran : 24 kg, vise 4×6"]);
@@ -67,10 +68,10 @@ test("poids du corps : chaque série arrêtée au schéma, une de plus quand il 
     ["pdc", 0, [10, 8, 8, 7], "vise 10, 8, 8, 7, chaque série arrêtée à 10 au plus"]);
 });
 
-test("pasDe : 2 kg aux haltères et au militaire, quel que soit l'historique", async () => {
+test("pasDe : 2 kg aux haltères (au singulier aussi), quel que soit l'historique", async () => {
   const b = await chargerCarnet({ stockage: { "carnet:ctx": ctxDe("Développé incliné haltères", 4, 6, [[22, 6], [28, 6]], null) } });
   assert.equal(b.json(`pasDe("Développé incliné haltères")`), 2);
-  assert.equal(b.json(`pasDe("Développé militaire")`), 2);
+  assert.equal(b.json(`pasDe("Rowing haltère")`), 2);
   assert.equal(b.json(`pasDe("Curl biceps")`), 2.5);
 });
 
@@ -135,8 +136,14 @@ test("autorégulation : 4+ en réserve à la première série, un cran de plus p
 
 test("autorégulation : pas au-delà du plafond des haltères", async () => {
   const nom = "Développé incliné haltères";
-  const b = await apresPremiere(nom, 4, 6, [[28, 6], [28, 6], [28, 6], [28, 5]], { e: 4 });
+  const b = await apresPremiere(nom, 4, 6, [[28, 6], [28, 6], [28, 6], [28, 5]], { e: 4 }, { "carnet:reglages": { halteresMax: 28 } });
   assert.deepEqual(b.json(`lignesDe(${q(nom)}).L.map((l) => l.c)`), [28, 28, 28, 28]);
+});
+
+test("autorégulation : sans plafond réglé, les haltères montent d'un cran", async () => {
+  const nom = "Développé incliné haltères";
+  const b = await apresPremiere(nom, 4, 6, [[28, 6], [28, 6], [28, 6], [28, 5]], { e: 4 });
+  assert.deepEqual(b.json(`lignesDe(${q(nom)}).L.map((l) => l.c)`), [28, 30, 30, 30]);
 });
 
 test("autorégulation : échec deux répétitions sous la cible, un cran de moins ; réserve 1, rien", async () => {

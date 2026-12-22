@@ -185,7 +185,8 @@ export function deplier(m) {
   });
 }
 
-export async function chargerCarnet({ maintenant = "2026-11-09T17:00:00+01:00", stockage = {}, reponses = {}, pont = null } = {}) {
+// `local` : sans base rejouée, le carnet tel qu'à l'iPhone (contexte construit sur place, local.js).
+export async function chargerCarnet({ maintenant = "2026-11-09T17:00:00+01:00", stockage = {}, reponses = {}, pont = null, local = false } = {}) {
   const appels = [];
   const messagesSW = [];
   const vibrations = [];   // navigator.vibrate, dès le chargement d'app.js
@@ -232,7 +233,23 @@ export async function chargerCarnet({ maintenant = "2026-11-09T17:00:00+01:00", 
     }
   }
 
+  // La « base » du carnet de Bruce, rejouée : app.js n'a plus de serveur, mais garde ce point d'entrée pour le banc.
+  let jsonCarnet = JSON;
+  async function __apiDistante(fonction, envoye) {
+    const corps = JSON.parse(JSON.stringify(envoye));   // ce qui « part sur le réseau » : une copie, hors du carnet
+    appels.push({ fonction, corps });
+    const repondre = reponses[fonction] ?? DEFAUTS[fonction] ?? (() => null);
+    try {
+      // Décodée dans le contexte du carnet (ses tableaux ont son Array, comme une vraie réponse lue par app.js).
+      return jsonCarnet.parse(JSON.stringify((await repondre(corps)) ?? null));
+    } catch (err) {
+      if (err?.status == null) throw err;
+      throw Object.assign(new Error(err.message ?? ""), { code: err.code ?? null });
+    }
+  }
+
   const contexte = {
+    __apiDistante: local ? undefined : __apiDistante,
     document,
     localStorage,
     navigator: {
@@ -279,6 +296,7 @@ export async function chargerCarnet({ maintenant = "2026-11-09T17:00:00+01:00", 
   code = `"use strict"; ${code}`;
 
   vm.createContext(contexte);
+  jsonCarnet = vm.runInContext("JSON", contexte);
   // window = le global lui-même ; Date figé à `maintenant` (instant sans argument et Date.now()).
   vm.runInContext(`globalThis.window = globalThis;
     (() => {

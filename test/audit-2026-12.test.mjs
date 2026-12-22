@@ -18,11 +18,11 @@ test("toutesSeances : lue une fois, relue dès qu'une séance est écrite", asyn
   assert.equal(b.json("toutesSeances()[0].jour"), JOUR);
 });
 
-test("au démarrage, les séances de plus de 120 jours déjà envoyées quittent le téléphone, pas celles à envoyer", async () => {
+test("au démarrage, aucune séance ne quitte le téléphone, si vieille soit-elle (il en est la seule copie)", async () => {
   const b = await chargerCarnet({ stockage: avecCle({ "carnet:seance:2026-06-01": seance("2026-06-01"),
     "carnet:seance:2026-06-02": seance("2026-06-02", true), "carnet:seance:2026-11-05": seance("2026-11-05") }) });
   const cles = Object.keys(b.stockage()).filter((k) => k.startsWith("carnet:seance:")).sort();
-  assert.deepEqual(cles, ["carnet:seance:2026-06-02", "carnet:seance:2026-11-05"]);
+  assert.deepEqual(cles, ["carnet:seance:2026-06-01", "carnet:seance:2026-06-02", "carnet:seance:2026-11-05"]);
 });
 
 test("mémoire pleine : la séance n'est pas dite enregistrée, et part quand même à la base", async () => {

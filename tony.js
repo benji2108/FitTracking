@@ -1,4 +1,5 @@
-// La discussion avec Coach Tony (onglet Tony) : fonctions pures, sans DOM ni réseau.
+// La discussion avec Coach Tony (onglet Tony) : fonctions pures, sans DOM ni réseau. Dans le fil, « moi » (ou
+// « bruce », nom repris du carnet d'origine) est l'utilisateur ; les messages affichés gardent qui: "bruce".
 // `etat` : la dernière lecture de la base, { doc, maj, attente } ; doc = ce que publie le serveur ({ fil, en_attente,
 // erreur, humeur, mot }), attente = les messages déposés et sans réponse ({ uid, genre, texte, depose, pris }).
 // `envois` : les messages pas encore acceptés par la base, gardés sur le téléphone ({ uid, genre, texte, seance, t, refus }).
@@ -19,8 +20,8 @@ const heureDe = (t) => { const d = new Date(t); return Number.isNaN(d.getTime())
  *  discussion neuve demandée vide tout ce qui la précède, sans attendre le serveur. */
 export function messagesTony(etat, envois = []) {
   let out = (Array.isArray(etat?.doc?.fil) ? etat.doc.fil : [])
-    .filter((m) => (m?.qui === "bruce" || m?.qui === "tony") && estTexte(m.texte))
-    .map((m) => ({ qui: m.qui, texte: m.texte, heure: m.heure || "" }));
+    .filter((m) => (m?.qui === "moi" || m?.qui === "bruce" || m?.qui === "tony") && estTexte(m.texte))
+    .map((m) => ({ qui: m.qui === "tony" ? "tony" : "bruce", texte: m.texte, heure: m.heure || "" }));
   const attente = Array.isArray(etat?.attente) ? etat.attente : [];
   // Un message écrit dans la page Sport, en train de recevoir sa réponse. Celui du téléphone est déjà dans `attente`.
   const ailleurs = etat?.doc?.en_attente;
