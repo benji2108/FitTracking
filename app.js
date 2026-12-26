@@ -5184,7 +5184,7 @@ if (pont) {
 }
 // Le numéro de version, en bas de page : pour vérifier que le téléphone a bien la dernière.
 const lireVersion = () => caches?.keys?.().then((ks) => {
-  const v = ks.find((k) => k.startsWith("fittracking-"));
+  const v = ks.find((k) => /^fittracking-v\d+$/.test(k));
   const t = [v ? `FitTracking ${v.slice(12)}` : "", apkInstallee?.code ? `APK ${apkInstallee.code}` : ""].filter(Boolean).join(" · ");
   if (t) $("#version").textContent = t;
 }).catch(() => {});
