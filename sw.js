@@ -1,8 +1,8 @@
 // Hors ligne : l'appli elle-même vient du cache (la salle capte mal). Les appels à l'API Claude (Tony) passent
 // toujours par le réseau : une autre origine, que ce service worker ne touche pas.
-const VERSION = "fittracking-v78";
+const VERSION = "fittracking-v79";
 const FICHIERS = ["./", "index.html", "app.js", "fiches.js", "pictos.js", "corps.js", "niveaux.js", "carte.js", "montre.js", "pont.js", "tony.js",
-  "local.js", "sante-import.js", "coach.js", "vendor/anthropic.mjs", "apple-touch-icon.png", "tony/neutre.jpg", "tony/content.jpg", "tony/sceptique.jpg", "tony/severe.jpg", "tony/repos.jpg", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "polices/sora-600.woff2", "polices/sora-700.woff2"];
+  "local.js", "sante-import.js", "coach.js", "analyse-mouvement.js", "video.js", "vendor/anthropic.mjs", "apple-touch-icon.png", "tony/neutre.jpg", "tony/content.jpg", "tony/sceptique.jpg", "tony/severe.jpg", "tony/repos.jpg", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "polices/sora-600.woff2", "polices/sora-700.woff2"];
 // Les photos des fiches d'exercice (~1 Mo), en cache dès l'installation : la salle capte mal.
 const IMAGES = [
   "fiches/Band_Pull_Apart-0.jpg",
@@ -162,7 +162,7 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys()
-    .then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== MONTRE && k !== VIDEOS).map((k) => caches.delete(k))))
+    .then((ks) => Promise.all(ks.filter((k) => k !== VERSION && k !== MONTRE && k !== VIDEOS && k !== DETECTEUR).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -174,7 +174,8 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  e.respondWith(caches.open(VERSION).then(async (c) => {
+  // Le détecteur de « Filmer la série » (~20 Mo) : gardé à part, d'une version à l'autre, téléchargé une seule fois.
+  e.respondWith(caches.open(url.pathname.includes("/vendor/mediapipe/") ? DETECTEUR : VERSION).then(async (c) => {
     const garde = await c.match(e.request, { ignoreSearch: true });
     if (garde) return garde;
     try {
@@ -200,6 +201,7 @@ let attente = null;
 const MONTRE = "carnet-montre";
 // Les vidéos des fiches (app.js, `videoDe`) : lues dans la base avec la clé, gardées d'une version à l'autre.
 const VIDEOS = "carnet-videos";
+const DETECTEUR = "fittracking-detecteur-1";
 const lireMontre = async (cle) => { const r = await (await caches.open(MONTRE)).match(cle); return r ? r.json() : []; };
 const ecrireMontre = async (cle, v) => (await caches.open(MONTRE)).put(cle, new Response(JSON.stringify(v)));
 const journal = async (quoi) => ecrireMontre("journal", [...(await lireMontre("journal")), { t: Date.now(), quoi }].slice(-12));

@@ -875,6 +875,39 @@
   .tete-droite { display: flex; align-items: center; gap: 6px; }
   #o-reglages { width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: none; color: var(--doux); padding: 0; }
   #o-reglages svg { fill: none; stroke: currentColor; stroke-width: 1.8; }
+  /* Filmer la série */
+  #film { width: 100%; max-width: 640px; height: 100%; max-height: none; margin: 0 auto; border-radius: 0; border: 0; padding: 0; background: #000; }
+  #film-corps { display: flex; flex-direction: column; height: 100%; box-sizing: border-box;
+    padding: max(10px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); gap: 10px; }
+  .film-tete { display: flex; align-items: center; justify-content: space-between; font-family: var(--titre); font-size: 18px; }
+  .film-x { border: 0; background: var(--carte); color: var(--texte); width: 40px; height: 40px; border-radius: 50%; font-size: 18px; }
+  .film-scene { position: relative; flex: 1; min-height: 0; border-radius: 14px; overflow: hidden; background: #111; }
+  .film-scene video, .film-scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .miroir .film-scene video, .miroir .film-scene canvas { transform: scaleX(-1); }
+  .film-reps { position: absolute; top: 8px; right: 12px; font-family: var(--titre); font-size: 64px; font-weight: 700; color: #fff; text-shadow: 0 2px 10px #000; }
+  .film-msg { position: absolute; left: 10px; right: 10px; bottom: 10px; text-align: center; color: #fff; font-size: 15px; text-shadow: 0 1px 6px #000; }
+  .film-msg:empty { display: none; }
+  .film-conseil { position: absolute; left: 10px; right: 90px; top: 12px; color: #fde047; font-size: 20px; font-weight: 700; text-shadow: 0 2px 8px #000; }
+  .film-vitesse { display: flex; align-items: flex-end; gap: 4px; height: 44px; }
+  .film-vitesse i { flex: 0 0 18px; background: var(--vert); border-radius: 4px 4px 0 0; }
+  .film-vitesse i.orange { background: #fb923c; } .film-vitesse i.rouge { background: #f87171; }
+  .film-bas { display: flex; gap: 8px; }
+  .film-bas button, .film-actions button { flex: 1; min-height: 52px; border: 1px solid var(--ligne); border-radius: 14px; background: var(--carte); color: var(--texte); font: inherit; font-size: 16px; }
+  .film-bas .film-go { flex: 2; background: linear-gradient(135deg, #22c55e, #4ade80); color: #052e16; font-family: var(--titre); font-size: 18px; border: 0; }
+  .film-bas .film-go[data-film=stop] { background: #f87171; color: #2a0808; }
+  .film-bas .film-go:disabled { opacity: .5; }
+  .film-bilan { overflow-y: auto; flex: 1; }
+  .film-chiffres { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .film-chiffres div { background: var(--carte); border-radius: 14px; padding: 12px 8px; text-align: center; }
+  .film-chiffres b { display: block; font-family: var(--titre); font-size: 28px; }
+  .film-chiffres span { color: var(--doux); font-size: 13px; }
+  .film-verdict { font-size: 17px; font-weight: 600; margin: 14px 0 6px; }
+  .film-verdict.lourd { color: #f87171; } .film-verdict.leger { color: #fde047; } .film-verdict.bon { color: var(--vert); }
+  .film-defauts { margin: 6px 0; padding-left: 20px; color: #fdba74; }
+  .film-actions { display: flex; gap: 8px; margin: 14px 0 8px; }
+  .film-actions .film-noter { background: linear-gradient(135deg, #22c55e, #4ade80); color: #052e16; border: 0; font-weight: 700; }
+  .film-tony { white-space: pre-wrap; line-height: 1.45; }
+  #grand .g-filmer { flex: 0 0 auto; padding: 0 12px; }
   #reglages { width: 100%; max-width: 640px; height: 100%; max-height: none; margin: 0 auto; border-radius: 0; border: 0;
     padding: calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 24px); overflow-y: auto; }
   #reglages h3 { font-family: var(--titre); margin: 26px 0 4px; font-size: 18px; }
@@ -926,6 +959,7 @@
 </dialog>
 <div id="grand"><i id="g-niveau"></i><div id="g-corps"></div></div>
 <dialog id="reglages"><div id="reglages-corps"></div></dialog>
+<dialog id="film"><div id="film-corps"></div></dialog>
 <dialog id="feuille" class="feuille"><div id="feuille-corps"></div></dialog>
 <div id="flash"></div>
 <div id="toast" role="status"></div>

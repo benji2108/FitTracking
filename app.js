@@ -16,6 +16,7 @@ import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
 import { construireContexte, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
 import { lireExport, fusionner, resumeSante } from "./sante-import.js";
+import { profilDe } from "./analyse-mouvement.js";
 import { repondreTony, MODELE_TONY } from "./coach.js";
 
 // « autre » : une séance hors rotation (cardio, rattrapage…).
@@ -2211,6 +2212,23 @@ function chargeInconnue(nom, k) {
   const { mode, L } = lignesDe(nom);
   return mode === "charge" && L.find((x) => x.k === k)?.c === null;
 }
+// « Filmer la série » (video.js, chargé à la demande) : la caméra compte les répétitions et juge la charge ; « Noter »
+// fait la série avec les répétitions comptées, comme « Série faite » après avoir réglé les répétitions.
+function filmerSerie(nom) {
+  if (feuilleOuverte) fermerFeuille();
+  if (chargeInconnue(nom, lignesDe(nom).k0)) { toast("Choisis d'abord la charge (« pdc » pour le poids du corps)"); dessiner(); return; }
+  const { L, k0 } = lignesDe(nom), vise = L.find((x) => x.k === k0)?.r;
+  import("./video.js").then((m) => m.ouvrirFilm({
+    nom, vise, cleApi: cleClaude(),
+    noter: (reps) => {
+      if (!resteSeries(nom)) return;
+      const { k0: k, st: sx } = lignesDe(nom);
+      sx.edits[k] = { ...(sx.edits[k] || {}), r: reps };
+      validerSerie(nom); dessiner();
+    },
+    fermer: () => dessiner(),
+  })).catch((e) => toast(`La caméra n'a pas pu s'ouvrir (${e?.message || e})`));
+}
 // La prochaine série de l'exercice, faite : depuis la carte, la vue Exercice ou la montre.
 function validerSerie(nom) {
   // Première fois, charge pas encore choisie (« ? ») : rien n'est noté, la charge d'abord (vide = poids du corps).
@@ -2288,7 +2306,9 @@ document.addEventListener("click", (ev) => {
   const nom = carte?.dataset.exo;
   const s = seanceDuJour();
   if (t.closest("#feuille") && (!t.matches("button") || clicFeuille(t, nom))) return;   // sinon le geste est celui des cartes
-  if (t.dataset.fiche) {
+  if (t.dataset.filmer) {
+    filmerSerie(t.dataset.filmer); return;
+  } else if (t.dataset.fiche) {
     ouvrirFiche(t.dataset.fiche); return;
   } else if (t.dataset.soin) {
     ouvrirSoin(t.dataset.soin); return;
@@ -4293,6 +4313,7 @@ function corpsGrand(etat) {
         aFaire(nom).mode === "charge" && aFaire(nom).l?.c === null ? `<button class="g-lien" data-g="pdc">Sans charge : au poids du corps</button>` : ""}</div>
       ${ss ? zone(false) : ""}
       <div class="g-actions">${ss ? `<button class="g-second" data-min="repos-seul">Couper le superset</button>` : ""}
+        ${!ss && !ech && profilDe(nom) ? `<button class="g-second g-filmer" data-filmer="${esc(nom)}" aria-label="Filmer la série">🎥 Filmer</button>` : ""}
         <button class="g-principal" ${ech ? "data-cocher-ech" : "data-cocher"}>${ech ? "Échauffement fait" : `Série ${k0 + 1} faite`}</button></div>`}`;
   }
   if (etat === "fin" && !nom) {
@@ -4479,6 +4500,7 @@ function menuExo(nom) {
   const caseA = (on) => `<span class="f-case ${on ? "on" : ""}" aria-hidden="true">${on ? "✓" : ""}</span>`;
   return `<div data-exo="${esc(nom)}"><div class="f-tete"><b>${esc(nom)}</b><span>actions de l'exercice</span></div>
     ${FICHES[nom] ? ligne(`data-fiche="${esc(nom)}"`, "Fiche de l'exercice") : ""}
+    ${enCours && resteSeries(nom) && profilDe(nom) ? ligne(`data-filmer="${esc(nom)}"`, "🎥 Filmer la série") : ""}
     ${ligne(`data-memo="${esc(nom)}"`, "Mémo de réglage")}
     ${ligne("data-f-note", "Note sur l'exercice")}
     ${enCours ? ligne("data-plus-serie", "+ une série") : ""}

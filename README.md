@@ -25,6 +25,10 @@ Une PWA sans framework ni build, installée depuis Safari, qui marche à la sall
   ressenti du jour ; pesée.
 - **Tony** : Coach Tony répond par l'**API Claude** (Claude Opus 5.6). Il reçoit ton programme, tes 12 dernières séances,
   la séance en cours, tes niveaux, ta récupération et tes 7 derniers jours de bracelet.
+- **Filmer la série** (🎥 dans la vue Exercice, pour les curls, développé épaules, élévations latérales, squats et fentes,
+  soulevé de terre roumain, tractions) : la caméra repère ton corps (MediaPipe Pose, dans le téléphone, rien n'est
+  envoyé), compte les répétitions, dit à voix haute les corrections d'amplitude et de posture, et juge la charge par la
+  perte de vitesse de la montée. En fin de série : « Noter N rép. », et « Demander à Tony » envoie 3 images clés à Tony.
 - **Musique** : tes MP3 joués dans l'appli.
 
 ## Clé API pour Tony
@@ -44,6 +48,9 @@ node --test test/*.test.mjs      # 487 tests (banc : test/banc.mjs)
 
 - `local.js` : catalogue d'exercices, programme par défaut, construction du contexte (ce que poussait le PC de Bruce).
 - `sante-import.js` : lecture du texte du raccourci, résumé par jour, repères (FC 30 j, VFC habituelle, dette, régularité).
+- `analyse-mouvement.js` : comptage, amplitude, défauts et perte de vitesse à partir des repères du corps (testé sans
+  caméra) ; `video.js` : l'écran caméra. `vendor/mediapipe/` : MediaPipe Tasks Vision 1.5.0 et le modèle
+  pose_landmarker_lite (Apache 2.0), gardés à part par le service worker.
 - `coach.js` : appel à l'API Claude, consignes de Tony, humeur (portrait). `vendor/anthropic.mjs` : le SDK officiel
   `@anthropic-ai/sdk` 1.25.0 en un fichier (esbuild, `--format=esm --platform=browser`), licence dans `vendor/`.
 - À chaque mise en ligne, monter `VERSION` dans `sw.js` : sinon l'iPhone garde l'ancienne version en cache.
@@ -52,4 +59,4 @@ node --test test/*.test.mjs      # 487 tests (banc : test/banc.mjs)
 
 Le carnet de Bruce, dont presque tout le code de saisie, de progression et de suivi vient. Fiches : free-exercise-db
 (domaine public). Silhouette : MuscleMap (MIT, en tête de `corps.js`). Niveaux, carte et trophées : idées de RepLog.
-Police Sora (OFL, `polices/`).
+Détection du corps : MediaPipe (Apache 2.0). Police Sora (OFL, `polices/`).

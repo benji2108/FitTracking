@@ -90,3 +90,48 @@ export async function repondreTony({ cleApi, fil, message, contexte, seance }) {
     throw e;
   }
 }
+
+export const SYSTEME_ANALYSE = `Tu es Coach Tony, coach de musculation, en français, tutoiement, style direct de coach de salle.
+On t'envoie quelques images d'une série filmée au téléphone (squelette détecté superposé) et les mesures calculées par l'appli (répétitions, durée de chaque montée, perte de vitesse, défauts repérés).
+Donne un retour de technique court et concret :
+1. ce qui est bien (une phrase) ;
+2. au plus 2 corrections prioritaires, chacune avec un repère simple à appliquer à la prochaine série ;
+3. la charge : garder, monter ou baisser, d'après la perte de vitesse et les répétitions visées.
+Reste prudent : les images sont peu nombreuses et la détection peut se tromper ; si une image ne permet pas de juger, dis-le plutôt que d'inventer. Douleur ou gêne articulaire : conseille d'arrêter.
+Termine TOUJOURS par une dernière ligne, seule : HUMEUR: <neutre|content|sceptique|severe|repos> | <raison en quelques mots>`;
+
+/**
+ * Tony analyse une série filmée : quelques images (JPEG en base64) et les mesures de l'appli.
+ * Mêmes erreurs que repondreTony.
+ */
+export async function analyserSerie({ cleApi, exo, mesures, images }) {
+  const client = new Anthropic({ apiKey: cleApi, dangerouslyAllowBrowser: true, maxRetries: 1, timeout: 90000 });
+  const content = [];
+  for (const im of images || []) {
+    content.push({ type: "text", text: im.legende });
+    content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: im.base64 } });
+  }
+  content.push({ type: "text", text: `Exercice : ${exo}\nMesures de l'appli :\n${mesures}` });
+  try {
+    const r = await client.beta.messages.create({
+      model: MODELE_TONY,
+      max_tokens: 3000,
+      output_config: { effort: "low" },
+      system: SYSTEME_ANALYSE,
+      messages: [{ role: "user", content }],
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+    });
+    if (r.stop_reason === "refusal") throw Object.assign(new Error("Tony ne peut pas analyser cette vidéo"), { refus: true });
+    const brut = r.content.filter((b) => b.type === "text").map((b) => b.text).join("\n").trim();
+    if (!brut) throw new Error("réponse vide");
+    return lireHumeur(brut);
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) throw Object.assign(new Error("clé API refusée : vérifie-la dans Réglages"), { cle: true });
+    if (e instanceof Anthropic.PermissionDeniedError) throw Object.assign(new Error("clé API sans accès à ce modèle"), { cle: true });
+    if (e instanceof Anthropic.RateLimitError) throw new Error("trop de demandes, réessaie dans une minute");
+    if (e instanceof Anthropic.APIConnectionError) throw Object.assign(new Error("pas de réseau"), { reseau: true });
+    if (e instanceof Anthropic.APIError) throw new Error(e.status === 400 && /credit/i.test(e.message) ? "crédit API épuisé (console Anthropic › Billing)" : `erreur de l'API (${e.status ?? "?"})`);
+    throw e;
+  }
+}
