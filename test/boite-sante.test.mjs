@@ -15,9 +15,10 @@ const faux = (tickets, statut = 200) => {
 
 test("relève les tickets ouverts, fusionne leurs jours et ferme chaque ticket lu", async () => {
   const { f, appels } = faux([
-    { number: 3, body: "pas|2026-12-26T00:00:00+01:00|2026-12-26T23:59:59+01:00|8 432\nfc_repos|2026-12-27T07:02:00+01:00|2026-12-27T07:02:00+01:00|54" },
-    { number: 4, pull_request: {}, body: "x" },
-    { number: 5, body: "sommeil|2026-12-27T01:00:00+01:00|2026-12-27T06:30:00+01:00|Sommeil profond\nbidon" },
+    { number: 3, title: "sante", body: "pas|2026-12-26T00:00:00+01:00|2026-12-26T23:59:59+01:00|8 432\nfc_repos|2026-12-27T07:02:00+01:00|2026-12-27T07:02:00+01:00|54" },
+    { number: 4, pull_request: {}, title: "sante", body: "x" },
+    { number: 6, title: "tony abc", body: "pas|2026-12-01|2026-12-01|5" },
+    { number: 5, title: "sante", body: "sommeil|2026-12-27T01:00:00+01:00|2026-12-27T06:30:00+01:00|Sommeil profond\nbidon" },
   ]);
   const r = await releverBoite({ cle: "github_pat_essai", brut: { jours: { "2026-12-20": { pas: 100 } } }, fetch: f });
   assert.equal(r.tickets, 2);

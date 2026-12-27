@@ -19,7 +19,7 @@ export async function releverBoite({ cle, brut, depot = DEPOT_SANTE, fetch: f = 
   if (rep.status === 401) throw new Error("clé GitHub refusée (expirée ou mal copiée)");
   if (rep.status === 403 || rep.status === 404) throw new Error("la clé GitHub n'a pas accès au dépôt " + depot);
   if (!rep.ok) throw new Error(`GitHub répond ${rep.status}`);
-  const tickets = (await rep.json()).filter((t) => !t.pull_request);
+  const tickets = (await rep.json()).filter((t) => !t.pull_request && /^sante\b/i.test(t.title || ""));   // les tickets « tony … » sont pour le Mac
   let jours = new Set(), lignes = 0, ignorees = 0, lus = 0;
   for (const t of tickets) {
     const r = lireExport(t.body || "");

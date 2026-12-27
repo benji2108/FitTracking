@@ -17,8 +17,9 @@ import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js
 import { construireContexte, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
 import { lireExport, fusionner, resumeSante } from "./sante-import.js";
 import { releverBoite, DEPOT_SANTE } from "./boite-sante.js";
+import { deposerQuestion, attendreReponse } from "./tony-boite.js";
 import { profilDe } from "./analyse-mouvement.js";
-import { repondreTony, MODELE_TONY, textePourClaude, versClaude } from "./coach.js";
+import { repondreTony, analyserSerie, MODELE_TONY, textePourClaude, versClaude } from "./coach.js";
 
 // « autre » : une séance hors rotation (cardio, rattrapage…).
 const TYPES = ["push", "pull", "legs", "autre"];
@@ -2235,7 +2236,14 @@ function filmerSerie(nom) {
   if (chargeInconnue(nom, lignesDe(nom).k0)) { toast("Choisis d'abord la charge (« pdc » pour le poids du corps)"); dessiner(); return; }
   const { L, k0 } = lignesDe(nom), vise = L.find((x) => x.k === k0)?.r;
   import("./video.js").then((m) => m.ouvrirFilm({
-    nom, vise, cleApi: cleClaude(),
+    nom, vise,
+    // Tony regarde la série : par l'API si une clé Claude est là, sinon par le Mac (clé GitHub), sinon pas de bouton.
+    analyser: cleClaude() ? (q) => analyserSerie({ cleApi: cleClaude(), ...q })
+      : cleGithub() ? async ({ exo, mesures, images }) => {
+        const uid = `${Date.now().toString(36)}-${nouvelId()}`;
+        const numero = await deposerQuestion({ cle: cleGithub(), uid, genre: "analyse", images, message: `Exercice : ${exo}\nMesures de l'appli :\n${mesures}` });
+        return attendreReponse({ cle: cleGithub(), numero, delai: 240e3 });
+      } : null,
     noter: (reps) => {
       if (!resteSeries(nom)) return;
       const { k0: k, st: sx } = lignesDe(nom);
@@ -4742,8 +4750,8 @@ async function passerTony() {
       tonyEtat = { doc: { jour: d.jour, fil: [], humeur: d.humeur }, attente: [] };
       tonyEnvois = tonyEnvois.filter((x) => x.uid !== m.uid); garderTony(); continue;
     }
-    if (!cleClaude()) {
-      tonyEnvois = tonyEnvois.map((x) => (x.uid === m.uid ? { ...x, refus: "ajoute ta clé API Claude dans Réglages (onglet Séance, en bas)" } : x));
+    if (!cleClaude() && !cleGithub()) {
+      tonyEnvois = tonyEnvois.map((x) => (x.uid === m.uid ? { ...x, refus: "ajoute ta clé GitHub (Tony sur le Mac) ou une clé API Claude dans Réglages" } : x));
       garderTony(); continue;
     }
     // Pris : « Tony écrit… » s'affiche (attente avec pris), le message quitte la file d'envoi.
@@ -4751,12 +4759,19 @@ async function passerTony() {
     tonyEtat.attente = [{ uid: m.uid, genre: m.genre, texte: m.texte, depose: new Date(m.t).toISOString(), pris: new Date().toISOString() }];
     delete d.erreur; garderTony(); majTony(true);
     try {
-      const r = await repondreTony({ cleApi: cleClaude(), fil: d.fil.slice(), message: m.texte, contexte: contexteDeTony(), seance: seanceDeTony() });
+      let r;
+      if (cleClaude()) r = await repondreTony({ cleApi: cleClaude(), fil: d.fil.slice(), message: m.texte, contexte: contexteDeTony(), seance: seanceDeTony() });
+      else {
+        // Tony sur le Mac (tony-boite.js) : la question déposée garde son numéro de ticket, pour reprendre l'attente
+        // sans la reposer si le Mac tarde (veille) ou si le réseau tombe.
+        if (!m.ticket) { m.ticket = await deposerQuestion({ cle: cleGithub(), uid: m.uid, genre: "tony", message: m.texte, fil: d.fil.slice(-12), contexte: contexteDeTony(), seance: seanceDeTony() }); }
+        r = await attendreReponse({ cle: cleGithub(), numero: m.ticket });
+      }
       d.fil.push({ qui: "moi", texte: m.texte, heure: heureDe(m.t) }, { qui: "tony", texte: r.texte, heure: heureCourte() });
       d.humeur = r.humeur; tonyPanne = "";
     } catch (e) {
       console.warn("Tony n'a pas répondu", e.message);
-      if (e.reseau) { tonyPanne = "pas de réseau"; tonyEnvois = [{ ...m }, ...tonyEnvois]; }
+      if (e.reseau) { tonyPanne = e.panne || "pas de réseau"; tonyEnvois = [{ ...m }, ...tonyEnvois]; }
       else d.erreur = { texte: m.texte, heure: heureDe(m.t), raison: e.message };
     }
     tonyEtat.attente = []; garderTony(); majTony();
@@ -4807,7 +4822,7 @@ function majTony(enBas = false) {
   const v = visageTony(tonyEtat.doc?.humeur), ecrit = messagesTony(tonyEtat, tonyEnvois).some((m) => m.suivi === "ecrit");
   if ($("#t-visage").dataset.image !== v.image) { $("#t-visage").dataset.image = v.image; $("#t-visage").src = v.image; $("#t-visage").alt = `Tony, ${v.libelle}`; }
   el.classList.toggle("ecrit", ecrit);
-  $("#t-etat").textContent = ecrit ? "lit tes données et te répond…" : tonyPanne ? `hors ligne : ${tonyPanne}` : !cleClaude() ? "répond dans l'app Claude (sans clé API)" : v.raison || "ton coach";
+  $("#t-etat").textContent = ecrit ? "lit tes données et te répond…" : tonyPanne ? `hors ligne : ${tonyPanne}` : !cleClaude() && !cleGithub() ? "répond dans l'app Claude (sans clé)" : v.raison || "ton coach";
   $("#t-nouvelle").textContent = tonyConfirme ? "Tout effacer ?" : "Nouvelle";
   $("#t-nouvelle").hidden = !messagesTony(tonyEtat, tonyEnvois).length;
   const fil = $("#t-fil"), h = filTony(), bas = enBas || fil.scrollHeight - fil.scrollTop - fil.clientHeight < 80;
@@ -4844,12 +4859,12 @@ function demanderDansClaude(question) {
 }
 function envoyerSaisieTony() {
   const c = $("#t-texte");
-  if (!cleClaude()) { demanderDansClaude(c.value); return; }
+  if (!cleClaude() && !cleGithub()) { demanderDansClaude(c.value); return; }
   if (direATony(c.value)) { c.value = ""; ecrire("carnet:tony-brouillon", ""); }
 }
 function clicTony(t) {
   if (!t) return;
-  if (t.dataset.tonyIdee) { if (cleClaude()) direATony(t.dataset.tonyIdee); else demanderDansClaude(t.dataset.tonyIdee); }
+  if (t.dataset.tonyIdee) { if (cleClaude() || cleGithub()) direATony(t.dataset.tonyIdee); else demanderDansClaude(t.dataset.tonyIdee); }
   else if (t.hasAttribute("data-tony-claude")) demanderDansClaude($("#t-texte").value);
   else if (t.hasAttribute("data-tony-renvoyer")) direATony(erreurTony(tonyEtat, tonyEnvois)?.texte);
   else if (t.hasAttribute("data-tony-envoyer")) envoyerSaisieTony();
@@ -4916,7 +4931,7 @@ function dessinerReglages() {
     <div class="ligne2"><input id="reg-cle" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${cleT ? "clé enregistrée (••••" + esc(cleT.slice(-4)) + ")" : "sk-ant-…"}"><button data-reg-cle>${cleT ? "Remplacer" : "Enregistrer"}</button></div>
     ${cleT ? `<button class="lien petit" data-reg-cle-retire>Retirer la clé</button>` : ""}
     <h3>Santé automatique</h3>
-    <div class="sous">Chaque matin, le raccourci « FitTracking Santé » dépose tes mesures dans ton dépôt GitHub privé <b>${esc(DEPOT_SANTE)}</b> ; l'appli les relève toute seule à l'ouverture. Colle ici la même clé GitHub que dans le raccourci (github.com › Settings › Developer settings › Fine-grained tokens, accès à ce seul dépôt, « Issues : Read and write »).</div>
+    <div class="sous">Chaque matin, le raccourci « FitTracking Santé » dépose tes mesures dans ton dépôt GitHub privé <b>${esc(DEPOT_SANTE)}</b> ; l'appli les relève toute seule à l'ouverture. Colle ici la même clé GitHub que dans le raccourci (github.com › Settings › Developer settings › Fine-grained tokens, accès à ce seul dépôt, « Issues » et « Contents » en Read and write). Sans clé API Claude, Tony passe par ce dépôt et répond depuis ton Mac (tony-mac).</div>
     <div class="ligne2"><input id="reg-gh" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${cleG ? "clé enregistrée (••••" + esc(cleG.slice(-4)) + ")" : "github_pat_…"}"><button data-reg-gh>${cleG ? "Remplacer" : "Enregistrer"}</button></div>
     ${cleG ? `<button class="lien petit" data-reg-gh-retire>Retirer la clé GitHub</button>` : ""}
     <h3>Repères</h3>

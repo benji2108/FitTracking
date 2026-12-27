@@ -85,12 +85,12 @@ test("appli : message envoyé, répondu ; la réponse est mise en forme et écha
   assert.deepEqual(b.json("__appels[1].fil.map((m) => m.qui)"), ["moi", "tony"]);
 });
 
-test("appli : sans clé API, le message n'est pas envoyé et l'appli dit où la mettre", async () => {
+test("appli : sans aucune clé, le message n'est pas envoyé et l'appli dit où la mettre", async () => {
   const b = await chargerCarnet({});
   jouerTony(b);
   await ouvrir(b); b.evaluer(`direATony("allo")`); await b.attendre();
   assert.equal(b.json("__appels.length"), 0);
-  assert.match(fil(b), /Pas envoyé : ajoute ta clé API Claude dans Réglages/);
+  assert.match(fil(b), /Pas envoyé : ajoute ta clé GitHub \(Tony sur le Mac\) ou une clé API Claude dans Réglages/);
 });
 
 test("appli : sans réseau, le message est gardé, survit au rechargement et part une seule fois", async () => {

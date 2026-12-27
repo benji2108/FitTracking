@@ -6,7 +6,7 @@
 // utilisation puis gardés par le service worker, ce qui permet de filmer ensuite sans réseau.
 
 import { suiviSerie, profilDe } from "./analyse-mouvement.js";
-import { analyserSerie, analysePourClaude, versClaude } from "./coach.js";
+import { analysePourClaude, versClaude } from "./coach.js";
 
 const MP = new URL("./vendor/mediapipe/", import.meta.url).href;
 // Les segments dessinés (indices BlazePose) : bras, tronc, jambes.
@@ -51,10 +51,10 @@ function dessinerSquelette(g, lm, w, h, couleur) {
 
 /**
  * Ouvre l'écran de film pour l'exercice `nom`.
- * `vise` : répétitions visées ; `cleApi` : la clé de Tony (ou "") ; `noter(reps)` : note la série avec ce nombre de
+ * `vise` : répétitions visées ; `analyser({ exo, mesures, images })` : Tony regarde la série (ou null) ; `noter(reps)` : note la série avec ce nombre de
  * répétitions ; `fermer()` : appelé à la fermeture.
  */
-export function ouvrirFilm({ nom, vise, cleApi, noter, fermer }) {
+export function ouvrirFilm({ nom, vise, analyser, noter, fermer }) {
   const profil = profilDe(nom);
   const dlg = document.getElementById("film"), corps = document.getElementById("film-corps");
   let flux = null, raf = 0, verrou = null, face = "user", suivi = null, enregistre = false, fini = false;
@@ -192,7 +192,7 @@ export function ouvrirFilm({ nom, vise, cleApi, noter, fermer }) {
       ${defs ? `<ul class="film-defauts">${defs}</ul>` : ""}
       <div class="film-actions">
         ${b.reps ? `<button type="button" class="film-noter" data-film="noter">Noter ${b.reps} rép.</button>` : ""}
-        ${cleApi ? `<button type="button" data-film="tony" ${caps.premiere || caps.depart ? "" : "disabled"}>Demander à Tony</button>` : ""}
+        ${analyser ? `<button type="button" data-film="tony" ${caps.premiere || caps.depart ? "" : "disabled"}>Demander à Tony</button>` : ""}
         <button type="button" data-film="claude">Demander dans Claude ↗</button>
       </div>
       <div class="film-tony">${tony ? esc(tony) : ""}</div>
@@ -201,12 +201,12 @@ export function ouvrirFilm({ nom, vise, cleApi, noter, fermer }) {
 
   async function demanderTony() {
     const zone = $(".film-tony"), bouton = corps.querySelector('[data-film="tony"]');
-    if (!cleApi) { zone.textContent = "Ajoute ta clé API Claude dans Réglages pour demander à Tony."; return; }
+    if (!analyser) { zone.textContent = "Ajoute ta clé GitHub (Tony sur le Mac) ou ta clé API Claude dans Réglages."; return; }
     bouton.disabled = true; zone.textContent = "Tony regarde ta série…";
     const images = IMAGES().map(([legende, c]) => ({ legende, base64: c.toDataURL("image/jpeg", 0.75).split(",")[1] }));
     const mesures = mesuresTexte();
     try {
-      const r = await analyserSerie({ cleApi, exo: nom, mesures, images });
+      const r = await analyser({ exo: nom, mesures, images });
       tony = r.texte; zone.textContent = r.texte;
     } catch (e) {
       zone.textContent = `Tony n'a pas pu répondre : ${e.message}`;

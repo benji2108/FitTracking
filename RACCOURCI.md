@@ -8,8 +8,8 @@ repos, le sommeil et le poids des 7 derniers jours, puis les dépose dans un tic
 lu (`boite-sante.js`).
 
 1. **Clé GitHub** : github.com › Settings › Developer settings › Personal access tokens › **Fine-grained tokens** ›
-   Generate : *Repository access* › Only select repositories › `fittracking-sante` ; *Permissions* › **Issues : Read
-   and write** ; expiration la plus longue proposée. Copie la clé (`github_pat_…`).
+   Generate : *Repository access* › Only select repositories › `fittracking-sante` ; *Permissions* › **Issues** et
+   **Contents** : Read and write (Contents sert aux images de Tony sur le Mac) ; expiration la plus longue proposée. Copie la clé (`github_pat_…`).
 2. **Raccourci** : AirDrop du fichier vers l'iPhone › Ajouter le raccourci › colle la clé quand il la demande.
    Lance-le une fois à la main : iOS demande l'accès à Santé (autorise tout) et à api.github.com (Toujours autoriser).
 3. **Appli** : FitTracking › ⚙ Réglages › **Santé automatique** › colle la même clé › Enregistrer.
