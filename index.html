@@ -517,34 +517,8 @@
   .f-en { color: var(--accent); font-size: 15px; font-style: italic; }
   #fiche ol { margin: 10px 0 6px; padding-left: 20px; font-size: 15px; }
   #fiche ol li { margin-bottom: 4px; }
-  /* Lecteur de musique (mp3 privés, dans le navigateur) */
-  .miniplayer { display: none; position: fixed; left: 16px; right: 16px; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 29; align-items: center; gap: 8px;
-    background: var(--carte2); border: 1px solid var(--ligne); border-radius: 999px; padding: 6px 10px; box-shadow: 0 4px 16px rgba(0,0,0,.6); }
-  .miniplayer.actif { display: flex; }
-  body:has(.miniplayer.actif):not(:has(.minuteur.actif)) { padding-bottom: calc(128px + env(safe-area-inset-bottom)); }
-  /* Minuteur ouvert : le lecteur se pose au-dessus de lui. */
-  body:has(.minuteur.actif) .miniplayer { bottom: calc(420px + env(safe-area-inset-bottom)); }
   body:has(.minuteur.compact.actif) { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
-  body:has(.minuteur.compact.actif) .miniplayer { bottom: calc(150px + env(safe-area-inset-bottom)); }
   body:has(.minuteur.compact.actif) #toast { bottom: calc(150px + env(safe-area-inset-bottom)); }
-  .miniplayer button { border: 0; background: none; color: var(--texte); font-size: 20px; padding: 4px; line-height: 1; }
-  .miniplayer .play { font-size: 24px; }
-  .miniplayer .titre { flex: 1; min-width: 0; font-size: 14px; color: var(--doux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .miniplayer .liste { font-size: 18px; color: var(--doux); }
-  .mus-haut { display: flex; gap: 8px; margin-bottom: 10px; }
-  .mus-haut button { flex: 1; border: 0; border-radius: 10px; height: 44px; font-size: 15px; background: var(--carte2); color: var(--texte); }
-  .mus-ajouter { background: var(--plein); color: #fff; font-weight: 700; }
-  .mus-alea.on { background: var(--plein); color: #fff; }
-  .mus-vide { color: var(--doux); font-size: 15px; line-height: 1.45; }
-  .mus-liste { display: flex; flex-direction: column; }
-  .mus-piste { display: flex; align-items: center; gap: 10px; padding: 11px 4px; border-bottom: 1px solid var(--ligne); font-size: 15px; }
-  .mus-piste:last-child { border-bottom: 0; }
-  .mus-piste.courant, .mus-piste.courant .mus-i { color: var(--accent); font-weight: 600; }
-  .mus-piste .mus-i { width: 22px; text-align: center; color: var(--doux); font-variant-numeric: tabular-nums; }
-  .mus-nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mus-suppr { border: 0; background: none; color: var(--doux); font-size: 16px; padding: 4px 6px; }
-  .mus-suppr.confirm { color: #fff; background: var(--danger); border-radius: 8px; padding: 5px 10px; font-size: 13px; font-weight: 600; }
-  .mus-pied { color: var(--doux); font-size: 13px; text-align: center; padding-top: 10px; }
   /* Le rapport sport (markdown écrit par Claude) */
   .rapport .md p { margin: 8px 0; line-height: 1.45; font-size: 15px; }
   .rapport .md-t { margin: 16px 0 6px; font-size: 16px; }
@@ -827,7 +801,6 @@
     flex-direction: column; background: var(--bg); padding-top: env(safe-area-inset-top); }
   #tony.ouvert { display: flex; }
   body:has(#tony.ouvert) { overflow: hidden; }
-  body:has(#tony.ouvert) .miniplayer { display: none; }
   /* Un repos en cours garde sa ligne, entre le champ et les onglets. */
   body:has(#tony.ouvert) .minuteur { z-index: 29; }
   body:has(.minuteur.actif) #tony { bottom: calc(230px + env(safe-area-inset-bottom)); }
@@ -937,13 +910,10 @@
   <h1 id="titre">FitTracking</h1>
   <span class="tete-droite"><span id="etat" class="etat"></span><button type="button" id="o-reglages" aria-label="Réglages"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></span>
 </header>
-<div class="miniplayer" id="miniplayer"></div>
 <main id="app"></main>
 <div class="version"><span id="version"></span> · <button type="button" id="maj">Mettre à jour</button></div>
 <input type="file" id="fichier-photo" accept="image/*" capture="environment" hidden>
-<input type="file" id="fichier-musique" accept="audio/*,.mp3" multiple hidden>
 <input type="file" id="fichier-sauvegarde" accept="application/json,.json" hidden>
-<audio id="audio" preload="none"></audio>
 <div class="minuteur" id="minuteur">
   <div class="quoi" id="min-quoi"></div>
   <div class="haut"><div class="chrono" id="chrono">1:30</div><div class="sous" id="min-cible"></div></div>
@@ -974,7 +944,7 @@
   <div class="t-saisie"><textarea id="t-texte" rows="1" maxlength="4000" placeholder="Écris à Tony…" aria-label="Message à Tony"></textarea>
     <button type="button" id="t-envoyer" data-tony-envoyer aria-label="Envoyer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
 </section>
-<div class="onglets"><button data-onglet="seance" class="choisi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg><span>Séance</span></button><button data-onglet="sante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg><span>Santé</span></button><button data-onglet="progres"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8M15 7h5v5"/></svg><span>Progrès</span></button><button data-onglet="tony" id="o-tony"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.6A7.5 7.5 0 1 1 20 12z"/></svg><span>Tony</span></button><button data-onglet="musique"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg><span>Musique</span></button></div>
+<div class="onglets"><button data-onglet="seance" class="choisi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg><span>Séance</span></button><button data-onglet="sante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg><span>Santé</span></button><button data-onglet="progres"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8M15 7h5v5"/></svg><span>Progrès</span></button><button data-onglet="tony" id="o-tony"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.6A7.5 7.5 0 1 1 20 12z"/></svg><span>Tony</span></button></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

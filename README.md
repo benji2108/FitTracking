@@ -29,7 +29,6 @@ Une PWA sans framework ni build, installée depuis Safari, qui marche à la sall
   soulevé de terre roumain, tractions) : la caméra repère ton corps (MediaPipe Pose, dans le téléphone, rien n'est
   envoyé), compte les répétitions, dit à voix haute les corrections d'amplitude et de posture, et juge la charge par la
   perte de vitesse de la montée. En fin de série : « Noter N rép. », et « Demander à Tony » envoie 3 images clés à Tony.
-- **Musique** : tes MP3 joués dans l'appli.
 
 ## Clé API pour Tony
 

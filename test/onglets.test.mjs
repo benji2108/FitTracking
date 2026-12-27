@@ -12,7 +12,7 @@ test("ongletVoisin : l'ordre de la barre, rien au bout, ni court, ni en biais", 
   assert.equal(depuis("sante", 80), "seance");
   assert.equal(depuis("progres", -80, 40), "tony");
   assert.equal(depuis("seance", 80), null);
-  assert.equal(depuis("musique", -80), null);
+  assert.equal(depuis("tony", -80), null);
   assert.equal(depuis("sante", -59), null);
   assert.equal(depuis("sante", -80, 60), null);
 });

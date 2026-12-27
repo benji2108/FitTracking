@@ -121,7 +121,7 @@ let saisie = lire(`carnet:saisie:${jour}`, {});  // nom → {edits: {ligne: {c, 
 let typeTouche = null;                        // { t, quand } : dernier toucher sur un type de séance (le second confirme)
 let choisie = null;                           // [nom, ligne] sélectionnée (sinon : la prochaine série)
 let feuilleOuverte = null, feuilleHtml = "";  // la feuille du bas ouverte : { quoi: "serie" | "menu" | "memo" | "note" | "bilan", nom, k, ech }
-let onglet = "seance";                        // « seance », « sante », « progres », « tony » ou « musique »
+let onglet = "seance";                        // « seance », « sante », « progres » ou « tony »
 let exoGraphe = lire("carnet:exo-graphe");    // exercice tracé dans Progrès
 
 // Ce que le PC savait de chaque exercice avant aujourd'hui (dernière séance, prescription, décharge). Dès qu'il passe
@@ -931,7 +931,6 @@ function dessinerPage(fond = false) {
   document.querySelectorAll("[data-onglet]").forEach((b) => b.classList.toggle("choisi", b.dataset.onglet === onglet));
   if (onglet === "progres") { app.innerHTML = progres(); return; }
   if (onglet === "sante") { app.innerHTML = sante(); return; }
-  if (onglet === "musique") { app.innerHTML = musique(); return; }
   if (onglet === "tony") { app.innerHTML = ""; return; }   // le panneau #tony (majTony)
   const s = seanceDuJour();
   const p = prochaine();
@@ -2488,7 +2487,7 @@ $("#fichier-photo").addEventListener("change", async (ev) => {
   }
 });
 
-// La file des photos à envoyer. Dans IndexedDB (comme la musique) : dans le localStorage, quelques photos prises
+// La file des photos à envoyer. Dans IndexedDB : dans le localStorage, quelques photos prises
 // hors ligne (~250 ko chacune) le remplissaient, et les séries ne s'y écrivaient plus. Sans IndexedDB : l'ancienne
 // file du localStorage. nPhotos : le nombre en attente, tenu à jour pour l'affichage.
 const PHOTOS_IDB = typeof indexedDB !== "undefined";
@@ -2826,7 +2825,7 @@ document.addEventListener("touchend", (ev) => {
 // Un doigt glissé à l'horizontale passe à l'onglet voisin, dans l'ordre de la barre (vers la gauche : le suivant) ; au
 // bout, rien. Les glissements plus précis gardent la main : une série (ci-dessus), l'en-tête de la vue Exercice
 // (exercice suivant), une rangée qui défile encore de ce côté, un champ, une fenêtre ouverte.
-const ONGLETS = ["seance", "sante", "progres", "tony", "musique"];
+const ONGLETS = ["seance", "sante", "progres", "tony"];
 // Chaque onglet garde sa place : on le retrouve où on l'avait laissé (dessiner() y défile, la page une fois écrite).
 // L'onglet déjà ouvert, touché dans la barre, remonte en haut.
 const places = {};
@@ -4081,7 +4080,7 @@ function allerExercice(nom) {
 // L'exercice choisi à la montre (« Exercices ») : le téléphone se place dessus, comme si on l'avait touché ici (demande
 // de Bruce du 2026-12-07 : « si je sélectionne un autre exo sur ma montre, même si je ne l'ai pas commencé, l'app
 // mobile se place dessus »). Une consultation ou un exercice fini ouvert au téléphone lui cèdent, et la Liste passe à
-// la vue Exercice ; un autre onglet (Santé, Progrès, Musique) n'est pas quitté : on n'arrache pas l'écran qu'on lit.
+// la vue Exercice ; un autre onglet (Santé, Progrès, Tony) n'est pas quitté : on n'arrache pas l'écran qu'on lit.
 function suivreChoixMontre() {
   consulte = null; exoChoisi = null; finAConfirmer = false;
   if (onglet === "seance" && vue !== "exercice") { vueAuto = false; vue = "exercice"; ecrire("carnet:vue", { vue, jour }); }
@@ -4640,165 +4639,6 @@ let verrou = null;
 async function ecranAllume() {
   try { if (!verrou && "wakeLock" in navigator) { verrou = await navigator.wakeLock.request("screen"); verrou.addEventListener("release", () => (verrou = null)); } } catch {}
 }
-
-// ═══════════════════════════════════════════ Musique (lecteur privé, mp3 dans IndexedDB)
-// Les musiques de séance restent dans le navigateur du téléphone (jamais sur GitHub) : ajoutées une fois
-// par sélection de fichiers, stockées en IndexedDB (blobs), jouées hors-ligne. La playlist (l'ordre) et
-// les réglages (aléatoire, piste en cours) sont dans localStorage. MediaSession = commandes sur l'écran
-// verrouillé et boutons casque. Rien n'est envoyé à un serveur.
-let mdb = null;
-function musiqueDB() {
-  if (mdb) return Promise.resolve(mdb);
-  return new Promise((ok, ko) => {
-    const r = indexedDB.open("carnet-musique", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("pistes", { keyPath: "nom" });
-    r.onsuccess = () => ok((mdb = r.result));
-    r.onerror = () => ko(r.error);
-  });
-}
-function mdbReq(mode, action) {
-  return musiqueDB().then((db) => new Promise((ok, ko) => {
-    const req = action(db.transaction("pistes", mode).objectStore("pistes"));
-    req.onsuccess = () => ok(req.result);
-    req.onerror = () => ko(req.error);
-  }));
-}
-const pisteAjouter = (nom, blob) => mdbReq("readwrite", (st) => st.put({ nom, blob }));
-const pisteBlob = (nom) => mdbReq("readonly", (st) => st.get(nom)).then((x) => x?.blob || null);
-const pisteSupprimer = (nom) => mdbReq("readwrite", (st) => st.delete(nom));
-
-const playlist = () => lire("carnet:playlist", []);
-const setPlaylist = (l) => ecrire("carnet:playlist", l);
-let reglMus = lire("carnet:musique", { alea: false, i: -1 });
-const sauverMus = () => ecrire("carnet:musique", reglMus);
-let musSupprConfirm = null, musSupprT = null;   // confirmation en deux temps avant de supprimer une piste
-const audioEl = () => document.getElementById("audio");
-const sansExt = (nom) => nom.replace(/\.[^.]+$/, "");
-let urlPiste = null;
-
-async function jouerPiste(nom) {
-  const l = playlist(), idx = l.indexOf(nom);
-  if (idx < 0) return;
-  const blob = await pisteBlob(nom);
-  if (!blob) return toast(`« ${sansExt(nom)} » introuvable`);
-  const a = audioEl();
-  if (urlPiste) URL.revokeObjectURL(urlPiste);
-  urlPiste = URL.createObjectURL(blob);
-  a.src = urlPiste;
-  reglMus.i = idx; sauverMus();
-  try { await a.play(); } catch {}
-  majMedia(nom); majMini();
-  if (onglet === "musique") dessiner();
-}
-function basculerMus() {
-  const a = audioEl(), l = playlist();
-  if (!a.src) { if (l.length) jouerPiste(l[reglMus.i] || l[0]); return; }
-  if (a.paused) a.play().catch(() => {}); else a.pause();
-  majMini();
-}
-function pisteVoisine(d) {
-  const l = playlist();
-  if (!l.length) return;
-  let i;
-  if (reglMus.alea && l.length > 1) { do { i = Math.floor(Math.random() * l.length); } while (i === reglMus.i); }
-  else i = ((reglMus.i + d) % l.length + l.length) % l.length;
-  jouerPiste(l[i]);
-}
-async function ajouterMusiques(files) {
-  const l = playlist();
-  let n = 0;
-  for (const f of files) {
-    if (!/\.mp3$/i.test(f.name) && !/audio|mpeg/i.test(f.type)) continue;
-    try { await pisteAjouter(f.name, f); } catch { continue; }
-    if (!l.includes(f.name)) l.push(f.name);
-    n++;
-  }
-  setPlaylist(l);
-  toast(`${n} musique${n > 1 ? "s" : ""} ajoutée${n > 1 ? "s" : ""}`);
-  majMini();
-  if (onglet === "musique") dessiner();
-}
-function demanderSuppr(nom) {   // 1er appui sur ✕ : demande confirmation (bouton « Supprimer ? »), auto-annulé après 4 s
-  musSupprConfirm = nom;
-  clearTimeout(musSupprT);
-  musSupprT = setTimeout(() => { musSupprConfirm = null; if (onglet === "musique") dessiner(); }, 4000);
-  if (onglet === "musique") dessiner();
-}
-function annulerSuppr() {
-  if (!musSupprConfirm) return;
-  musSupprConfirm = null; clearTimeout(musSupprT);
-  if (onglet === "musique") dessiner();
-}
-async function supprimerMusique(nom) {
-  try { await pisteSupprimer(nom); } catch {}
-  const l = playlist().filter((x) => x !== nom);
-  setPlaylist(l);
-  if (reglMus.i >= l.length) { reglMus.i = l.length - 1; sauverMus(); }
-  majMini();
-  if (onglet === "musique") dessiner();
-}
-function majMedia(nom) {
-  if (!("mediaSession" in navigator)) return;
-  try { navigator.mediaSession.metadata = new MediaMetadata({ title: sansExt(nom), artist: "FitTracking" }); } catch {}
-  const set = (ev, fn) => { try { navigator.mediaSession.setActionHandler(ev, fn); } catch {} };
-  set("play", basculerMus); set("pause", basculerMus);
-  set("previoustrack", () => pisteVoisine(-1)); set("nexttrack", () => pisteVoisine(1));
-}
-function majMini() {
-  const el = document.getElementById("miniplayer");
-  if (!el) return;
-  const l = playlist(), a = audioEl();
-  if (!l.length) { el.className = "miniplayer"; el.innerHTML = ""; return; }
-  const nom = l[reglMus.i] || null, joue = a.src && !a.paused;
-  el.className = "miniplayer actif";
-  el.innerHTML = `<button data-mus="prec" aria-label="Précédent">⏮</button>`
-    + `<button data-mus="play" class="play" aria-label="${joue ? "Pause" : "Lecture"}">${joue ? "⏸" : "▶"}</button>`
-    + `<button data-mus="suiv" aria-label="Suivant">⏭</button>`
-    + `<div class="titre">${nom ? esc(sansExt(nom)) : "Choisis une musique"}</div>`
-    + `<button data-onglet="musique" class="liste" aria-label="Playlist">☰</button>`;
-}
-function musique() {
-  const l = playlist(), a = audioEl();
-  let h = `<div class="mus-haut">`
-    + `<button class="mus-ajouter" id="mus-ajouter">+ Ajouter des musiques</button>`
-    + `<button class="mus-alea ${reglMus.alea ? "on" : ""}" data-mus="alea">🔀 Aléatoire</button></div>`;
-  if (!l.length)
-    return h + `<p class="mus-vide">Aucune musique pour l'instant. « Ajouter des musiques » puis choisis tes mp3 depuis le téléphone : ils restent dans l'appli, se lisent hors-ligne et ne sont envoyés nulle part.</p>`;
-  h += `<div class="mus-liste">` + l.map((nom, i) =>
-    `<div class="mus-piste ${i === reglMus.i ? "courant" : ""}" data-mus="jouer" data-nom="${esc(nom)}">`
-    + `<span class="mus-i">${i === reglMus.i && a.src && !a.paused ? "▶" : i + 1}</span>`
-    + `<span class="mus-nom">${esc(sansExt(nom))}</span>`
-    + `<button class="mus-suppr ${musSupprConfirm === nom ? "confirm" : ""}" data-mus="suppr" data-nom="${esc(nom)}" aria-label="Supprimer">${musSupprConfirm === nom ? "Supprimer ?" : "✕"}</button></div>`).join("")
-    + `</div><p class="mus-pied">${l.length} musique${l.length > 1 ? "s" : ""} · stockées dans le téléphone</p>`;
-  return h;
-}
-function musiqueClic(ev) {
-  if (ev.target.id === "mus-ajouter") return document.getElementById("fichier-musique").click();
-  const b = ev.target.closest("[data-mus]");
-  if (!b) return annulerSuppr();   // un clic ailleurs annule une suppression en attente
-  const a = b.dataset.mus;
-  if (a === "suppr") {   // 1er appui : demande confirmation ; 2e appui sur la même piste : supprime
-    ev.stopPropagation();
-    if (musSupprConfirm === b.dataset.nom) { musSupprConfirm = null; clearTimeout(musSupprT); supprimerMusique(b.dataset.nom); }
-    else demanderSuppr(b.dataset.nom);
-    return;
-  }
-  annulerSuppr();
-  if (a === "play") basculerMus();
-  else if (a === "suiv") pisteVoisine(1);
-  else if (a === "prec") pisteVoisine(-1);
-  else if (a === "alea") { reglMus.alea = !reglMus.alea; sauverMus(); if (onglet === "musique") dessiner(); }
-  else if (a === "jouer") jouerPiste(b.dataset.nom);
-}
-audioEl().addEventListener("ended", () => pisteVoisine(1));
-audioEl().addEventListener("play", majMini);
-audioEl().addEventListener("pause", majMini);
-document.getElementById("fichier-musique").addEventListener("change", (ev) => {
-  if (ev.target.files?.length) ajouterMusiques(ev.target.files);
-  ev.target.value = "";
-});
-document.addEventListener("click", musiqueClic);
-majMini();
 
 // ───────────────────────────────────────── la discussion avec Coach Tony
 
