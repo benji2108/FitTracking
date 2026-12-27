@@ -72,7 +72,25 @@ export function comparerLumiere(m, ref) {
 let photos = null, urls = new Map(), charge = false, rafraichir = () => {};
 let choixPose = "face", avant = null, apres = null, avis = null, attente = false, effaceConfirm = null;
 const urlDe = (p) => { if (!urls.has(p.id)) urls.set(p.id, URL.createObjectURL(p.blob)); return urls.get(p.id); };
+// Les photos enregistrées par la v88 (dans « carnet-photos », par erreur) sont recopiées une fois dans la bonne base.
+async function migrer() {
+  try {
+    if (localStorage.getItem("carnet:photos-migrees")) return;
+    const anc = await new Promise((ok, ko) => {
+      const r = indexedDB.open("carnet-photos", 2);
+      r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains("file")) r.result.createObjectStore("file", { keyPath: "id", autoIncrement: true }); };
+      r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+    });
+    if (anc.objectStoreNames.contains("photos")) {
+      const vieilles = await new Promise((ok, ko) => { const q = anc.transaction("photos").objectStore("photos").getAll(); q.onsuccess = () => ok(q.result); q.onerror = () => ko(q.error); });
+      for (const p of vieilles) if (p?.id && p.blob) await garder(p);
+    }
+    anc.close();
+    localStorage.setItem("carnet:photos-migrees", "1");
+  } catch {}
+}
 async function recharger() {
+  await migrer();
   photos = (await toutes().catch(() => [])).sort((a, b) => a.id.localeCompare(b.id));
   for (const [id, u] of urls) if (!photos.some((p) => p.id === id)) { URL.revokeObjectURL(u); urls.delete(id); }
   rafraichir();

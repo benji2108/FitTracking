@@ -2546,8 +2546,9 @@ const PHOTOS_IDB = typeof indexedDB !== "undefined";
 let nPhotos = lire("carnet:photos", []).length, pdb = null;
 function photosReq(mode, action) {
   const ouvrir = pdb ? Promise.resolve(pdb) : new Promise((ok, ko) => {
-    const r = indexedDB.open("carnet-photos", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("file", { keyPath: "id", autoIncrement: true });
+    // Version 2 : la v88 de l'onglet Photos a pu créer cette base avec un autre magasin (« photos ») ; on rajoute « file ».
+    const r = indexedDB.open("carnet-photos", 2);
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains("file")) r.result.createObjectStore("file", { keyPath: "id", autoIncrement: true }); };
     r.onsuccess = () => ok((pdb = r.result)); r.onerror = () => ko(r.error);
   });
   // Résolue à la fin de la transaction, pas au succès de la requête : un refus à la validation (quota) doit lever,
