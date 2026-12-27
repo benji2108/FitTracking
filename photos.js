@@ -9,6 +9,25 @@ export const POSES = [
   { id: "dos", nom: "Dos", consigne: "De dos, bras légèrement écartés, pieds largeur de hanches. Relâché." },
   { id: "biceps", nom: "Face contracté", consigne: "De face, double biceps : bras levés, coudes à hauteur d'épaules, tout contracté (abdos compris)." },
 ];
+// Le mannequin d'exemple de chaque pose (SVG dessiné ici, pas de photo de personne réelle).
+const MEMBRE = 'fill="none" stroke="#94a3b8" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"';
+export function mannequin(pose) {
+  const corps = (bras) => `<circle cx="50" cy="22" r="12" fill="#94a3b8"/><path d="M45 34h10v8H45z" fill="#94a3b8"/>
+    <path d="M30 44Q50 40 70 44L66 100L68 114H32L34 100Z" fill="#94a3b8"/>${bras}
+    <path d="M42 112L40 155L40 190M58 112L60 155L60 190" ${MEMBRE}/>`;
+  const svg = (x) => `<svg class="mannequin" viewBox="0 0 100 200" aria-hidden="true">${x}</svg>`;
+  if (pose === "face") return svg(corps(`<path d="M31 50L24 88L23 120M69 50L76 88L77 120" ${MEMBRE}/>`)
+    + `<circle cx="50" cy="92" r="1.6" fill="#475569"/>`);
+  if (pose === "dos") return svg(corps(`<path d="M31 50L24 88L23 120M69 50L76 88L77 120" ${MEMBRE}/>`)
+    + `<path d="M50 46V108M38 56Q43 66 40 74M62 56Q57 66 60 74" fill="none" stroke="#475569" stroke-width="1.6"/>`);
+  if (pose === "biceps") return svg(corps(`<path d="M31 49L12 50L14 26M69 49L88 50L86 26" ${MEMBRE}/><circle cx="14" cy="23" r="5" fill="#94a3b8"/><circle cx="86" cy="23" r="5" fill="#94a3b8"/>`)
+    + `<path d="M44 70H56M44 80H56M44 90H56" stroke="#475569" stroke-width="1.6"/>`);
+  // Profil : côté gauche vers le téléphone, regard vers la gauche de l'image.
+  return svg(`<circle cx="50" cy="22" r="12" fill="#94a3b8"/><circle cx="38" cy="23" r="3" fill="#94a3b8"/><path d="M46 34h8v8h-8z" fill="#94a3b8"/>
+    <path d="M42 44Q34 56 38 70Q40 96 42 114H60Q62 96 60 70Q62 52 58 44Z" fill="#94a3b8"/>
+    <path d="M50 50L49 88L48 120" ${MEMBRE.replace("#94a3b8", "#64748b")}/><path d="M51 112L50 155L51 190L41 191" ${MEMBRE}/>`);
+}
+
 export const CONSEILS = [
   "Même endroit, même heure : le matin, à jeun, avant l'entraînement (le pump et le repas changent tout).",
   "Même lumière : face à une fenêtre ou une lampe, jamais à contre-jour. L'indicateur compare à ta première photo.",
@@ -73,7 +92,10 @@ export function htmlPhotos({ redessiner, esc, jj, avecTony }) {
   let h = `<div class="carte"><b>Photos de progression</b>
     <div class="sous">${J.length ? `${J.length} séance${J.length > 1 ? "s" : ""} photo, la dernière le ${jj(J[J.length - 1])}.` : "Aucune photo pour l'instant."} Elles restent dans ton téléphone.</div>
     <button class="ph-go" data-ph="nouvelle">📸 Nouvelle séance photo (4 poses)</button>
-    <details class="pause"${J.length ? "" : " open"}><summary>Pour des photos comparables</summary><ul class="ph-conseils">${CONSEILS.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></details></div>`;
+    <button class="ph-second" data-ph="importer">🖼 Ajouter d'anciennes photos</button>
+    <details class="pause"${J.length ? "" : " open"}><summary>Les 4 poses et les conseils</summary>
+      <div class="ph-poses">${POSES.map((p) => `<div>${mannequin(p.id)}<span>${esc(p.nom)}</span></div>`).join("")}</div>
+      <ul class="ph-conseils">${CONSEILS.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></details></div>`;
   if (!J.length) return h;
   h += `<div class="carte"><b>Avant / après</b>
     <div class="motifs">${POSES.map((p) => `<button data-ph-pose="${p.id}" class="${p.id === choixPose ? "choisi" : ""}">${esc(p.nom)}</button>`).join("")}</div>
@@ -96,6 +118,7 @@ export function htmlPhotos({ redessiner, esc, jj, avecTony }) {
 export function clicPhotos(t, { analyser, md, toast, jour }) {
   if (!t) return false;
   if (t.dataset.ph === "nouvelle") { ouvrirSeance({ jour, toast }); return true; }
+  if (t.dataset.ph === "importer") { ouvrirImport({ jour, toast }); return true; }
   if (t.dataset.phPose) { choixPose = t.dataset.phPose; rafraichir(); return true; }
   if (t.dataset.phEfface) {
     const j = t.dataset.phEfface;
@@ -143,7 +166,8 @@ function ouvrirSeance({ jour, toast }) {
   const parler = (t) => { try { const u = new SpeechSynthesisUtterance(t); u.lang = "fr-FR"; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} };
   corps.innerHTML = `<div class="film-tete"><b class="pc-titre"></b><button type="button" class="film-x" data-pc="fermer" aria-label="Fermer">✕</button></div>
     <div class="pc-consigne sous"></div>
-    <div class="pc-scene"><video playsinline muted autoplay></video><img class="pc-ombre" alt=""><img class="pc-prise" alt="" hidden><div class="pc-decompte"></div></div>
+    <div class="pc-scene"><video playsinline muted autoplay></video><img class="pc-ombre" alt=""><img class="pc-prise" alt="" hidden><div class="pc-decompte"></div>
+      <div class="pc-exemple" hidden></div></div>
     <div class="pc-lumiere"></div>
     <div class="film-bas pc-bas"></div>`;
   const video = $("video");
@@ -162,6 +186,10 @@ function ouvrirSeance({ jour, toast }) {
     const o = $(".pc-ombre");
     if (ref && ombre) { o.src = urlDe(ref); o.hidden = false; } else o.hidden = true;
     $(".pc-prise").hidden = true; video.hidden = false; prise = null;
+    // Avant chaque pose : le mannequin d'exemple en grand, avec la consigne.
+    const ex = $(".pc-exemple");
+    ex.innerHTML = `${mannequin(p.id)}<b>${p.nom}</b><p>${p.consigne}</p><button type="button" class="film-go" data-pc="place">Je me place</button>`;
+    ex.hidden = false;
     $(".pc-bas").innerHTML = `<button type="button" data-pc="camera">🔄</button>${ref ? `<button type="button" data-pc="ombre">${ombre ? "Ombre ✓" : "Ombre"}</button>` : ""}<button type="button" class="film-go" data-pc="declencher">Prendre (5 s)</button>`;
   }
   function verifierLumiere() {
@@ -172,6 +200,7 @@ function ouvrirSeance({ jour, toast }) {
     lumiereT = setTimeout(verifierLumiere, 600);
   }
   function declencher() {
+    $(".pc-exemple").hidden = true;
     let n = 5;
     const tic = () => {
       if (n === 0) { minuteur = 0; $(".pc-decompte").textContent = ""; capturer(); return; }
@@ -212,10 +241,11 @@ function ouvrirSeance({ jour, toast }) {
     const a = e.target.closest("[data-pc]")?.dataset.pc;
     if (a === "fermer") quitter();
     else if (a === "camera") { face = face === "user" ? "environment" : "user"; camera().catch(() => {}); }
-    else if (a === "ombre") { ombre = !ombre; etape(); }
+    else if (a === "ombre") { ombre = !ombre; etape(); $(".pc-exemple").hidden = true; }
+    else if (a === "place") $(".pc-exemple").hidden = true;
     else if (a === "declencher") declencher();
-    else if (a === "annuler") { clearTimeout(minuteur); minuteur = 0; $(".pc-decompte").textContent = ""; etape(); }
-    else if (a === "refaire") { URL.revokeObjectURL($(".pc-prise").src); etape(); }
+    else if (a === "annuler") { clearTimeout(minuteur); minuteur = 0; $(".pc-decompte").textContent = ""; etape(); $(".pc-exemple").hidden = true; }
+    else if (a === "refaire") { URL.revokeObjectURL($(".pc-prise").src); etape(); $(".pc-exemple").hidden = true; }
     else if (a === "garder") garderPrise();
   }
   corps.addEventListener("click", clic); dlg.addEventListener("cancel", annuler);
@@ -223,4 +253,54 @@ function ouvrirSeance({ jour, toast }) {
   camera().then(verifierLumiere).catch(() => {
     $(".pc-lumiere").textContent = "Caméra refusée : autorise-la dans Réglages › Safari › Caméra (ou à la question d'iOS), puis réessaie.";
   });
+}
+
+// ───────────────────────── anciennes photos : une date, puis une image (facultative) par pose
+async function versJpeg(fichier) {
+  // Par un <img> : l'orientation EXIF de l'iPhone est appliquée. Ramenée à 1280 px au plus, en JPEG.
+  const url = URL.createObjectURL(fichier);
+  try {
+    const im = new Image(); im.src = url; await im.decode();
+    const k = Math.min(1, 1280 / Math.max(im.naturalWidth, im.naturalHeight));
+    const c = document.createElement("canvas"); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+    c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+    const m = mesurerLumiere(c);
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.85));
+    return { blob, ...m };
+  } finally { URL.revokeObjectURL(url); }
+}
+function ouvrirImport({ jour, toast }) {
+  const dlg = document.getElementById("photo-cap"), corps = document.getElementById("photo-cap-corps");
+  const choix = {};
+  corps.innerHTML = `<div class="film-tete"><b>Anciennes photos</b><button type="button" class="film-x" data-pi="fermer" aria-label="Fermer">✕</button></div>
+    <label class="pi-date">Date des photos <input type="date" max="${jour}" value="${jour}"></label>
+    <div class="sous">Choisis une image par pose (celles que tu n'as pas, laisse-les vides).</div>
+    <div class="pi-liste">${POSES.map((p) => `<label class="pi-ligne">${mannequin(p.id)}<span><b>${p.nom}</b><small data-pi-etat="${p.id}">pas d'image</small></span>
+      <input type="file" accept="image/*" data-pi-pose="${p.id}" hidden><span class="pi-btn">Choisir</span></label>`).join("")}</div>
+    <div class="film-bas"><button type="button" class="film-go" data-pi="garder">Enregistrer</button></div>`;
+  dlg.showModal();
+  const $ = (s) => corps.querySelector(s);
+  const change = (e) => {
+    const pose = e.target.dataset.piPose; if (!pose) return;
+    const f = e.target.files?.[0]; if (!f) return;
+    choix[pose] = f; $(`[data-pi-etat="${pose}"]`).textContent = f.name || "image choisie ✓";
+  };
+  const clic = async (e) => {
+    const a = e.target.closest("[data-pi]")?.dataset.pi;
+    if (a === "fermer") quitter();
+    else if (a === "garder") {
+      const j = $(".pi-date input").value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(j) || j > jour) { toast("Choisis une date valide (pas dans le futur)"); return; }
+      const poses = Object.keys(choix);
+      if (!poses.length) { toast("Choisis au moins une image"); return; }
+      e.target.disabled = true; e.target.textContent = "Enregistrement…";
+      try {
+        for (const pose of poses) { const x = await versJpeg(choix[pose]); await garder({ id: `${j}:${pose}`, jour: j, pose, ...x, t: Date.now(), importee: true }); }
+        await recharger(); quitter(); toast(`${poses.length} photo${poses.length > 1 ? "s" : ""} ajoutée${poses.length > 1 ? "s" : ""} au ${j.split("-").reverse().join("/")}`);
+      } catch { e.target.disabled = false; e.target.textContent = "Enregistrer"; toast("Image illisible : essaie une autre photo"); }
+    }
+  };
+  function quitter() { corps.removeEventListener("change", change); corps.removeEventListener("click", clic); dlg.removeEventListener("cancel", annuler); if (dlg.open) dlg.close(); corps.innerHTML = ""; rafraichir(); }
+  const annuler = (e) => { e.preventDefault(); quitter(); };
+  corps.addEventListener("change", change); corps.addEventListener("click", clic); dlg.addEventListener("cancel", annuler);
 }
