@@ -47,3 +47,11 @@ test("évolution : toutes les dates s'il y en a peu, une par mois au-delà de 12
   const cinq = datesEvolution(beaucoup, 5);
   assert.equal(cinq.length, 5); assert.equal(cinq[0], m[0]); assert.equal(cinq.at(-1), m.at(-1));
 });
+
+test("évolution : le premier mois ne garde que la photo de départ", async () => {
+  const { datesEvolution } = await import("../photos.js");
+  const J = ["2025-08-19", "2025-08-26", ...Array.from({ length: 14 }, (_, i) => `2026-${String(i % 12 + 1).padStart(2, "0")}-${i < 12 ? "05" : "20"}`)].sort();
+  const d = datesEvolution(J);
+  assert.equal(d[0], "2025-08-19");
+  assert.ok(!d.includes("2025-08-26"));
+});

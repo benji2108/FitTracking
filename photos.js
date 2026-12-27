@@ -79,12 +79,14 @@ export function datesEvolution(J, max = Infinity) {
   if (J.length > 12) {
     const parMois = new Map();
     for (const j of J) parMois.set(j.slice(0, 7), j);
-    d = [...new Set([J[0], ...parMois.values()])].sort();
+    parMois.set(J[0].slice(0, 7), J[0]);   // le premier mois : la photo de départ
+    d = [...parMois.values()].sort();
   }
   if (d.length <= max) return d;
   const pas = (d.length - 1) / (max - 1);
   return [...new Set(Array.from({ length: max }, (_, i) => d[Math.round(i * pas)]))];
 }
+const ecartTexte = (a, b) => { const sem = Math.round((Date.parse(b) - Date.parse(a)) / (7 * 864e5)); return sem < 5 ? `+${sem} sem.` : `+${ecartMois(a, b)} mois`; };
 const ecartMois = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / (30.44 * 864e5)));
 const urlDe = (p) => { if (!urls.has(p.id)) urls.set(p.id, URL.createObjectURL(p.blob)); return urls.get(p.id); };
 // Les photos enregistrées par la v88 (dans « carnet-photos », par erreur) sont recopiées une fois dans la bonne base.
@@ -130,7 +132,7 @@ export function htmlPhotos({ redessiner, esc, jj, avecTony }) {
     <details class="pause"${J.length ? "" : " open"}><summary>Les 4 poses et les conseils</summary>
       <div class="ph-poses">${POSES.map((p) => `<div>${mannequin(p.id)}<span>${esc(p.nom)}</span></div>`).join("")}</div>
       <ul class="ph-conseils">${CONSEILS.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></details></div>`;
-  if (!J.length) return h;
+  if (!J.length) return h + carteSauvegarde();
   const nomPose = esc(POSES.find((x) => x.id === choixPose).nom);
   h += `<div class="carte"><div class="periode">${[["evolution", "Évolution"], ["duo", "Avant / après"]].map(([m, t]) => `<button data-ph-mode="${m}" class="${m === mode ? "choisi" : ""}">${t}</button>`).join("")}</div>
     <div class="motifs">${POSES.map((p) => `<button data-ph-pose="${p.id}" class="${p.id === choixPose ? "choisi" : ""}">${esc(p.nom)}</button>`).join("")}</div>`;
@@ -138,7 +140,7 @@ export function htmlPhotos({ redessiner, esc, jj, avecTony }) {
     const D = datesEvolution(J).filter((j) => de(j, choixPose));
     const mois = D.length > 1 ? ecartMois(D[0], D[D.length - 1]) : 0;
     h += D.length ? `<div class="sous">${D.length} photo${D.length > 1 ? "s" : ""} « ${nomPose} »${mois ? ` sur ${mois} mois` : ""}${J.length > 12 ? " (une par mois)" : ""}, de la plus ancienne à la plus récente.</div>
-      <div class="ph-frise">${D.map((j, i) => `<figure><img src="${urlDe(de(j, choixPose))}" alt="${nomPose} du ${jj(j)}"><figcaption>${jj(j)}${i ? `<small>+${ecartMois(D[0], j)} mois</small>` : "<small>départ</small>"}</figcaption></figure>`).join("")}</div>`
+      <div class="ph-frise">${D.map((j, i) => `<figure><img src="${urlDe(de(j, choixPose))}" alt="${nomPose} du ${jj(j)}"><figcaption>${jj(j)}${i ? `<small>${ecartTexte(D[0], j)}</small>` : "<small>départ</small>"}</figcaption></figure>`).join("")}</div>`
       : `<div class="sous">Pas encore de photo « ${nomPose} ».</div>`;
     if (J.length < 2) h += `<div class="sous">Reprends tes photos toutes les 2 à 4 semaines : l'évolution se voit sur 2 à 3 mois et plus.</div>`;
     else if (avecTony) {
@@ -162,13 +164,60 @@ export function htmlPhotos({ redessiner, esc, jj, avecTony }) {
   return h + `</div>` + seancesPhoto(J, jj);
 }
 const seancesPhoto = (J, jj) => `<div class="carte"><b>Séances photo</b>${J.slice().reverse().map((j) => `<div class="ph-ligne"><span>${jj(j)} · ${POSES.filter((p) => de(j, p.id)).length}/4</span>
-    <button class="lien petit" data-ph-efface="${j}">${effaceConfirm === j ? "Toucher encore pour effacer" : "Effacer"}</button></div>`).join("")}</div>`;
+    <button class="lien petit" data-ph-efface="${j}">${effaceConfirm === j ? "Toucher encore pour effacer" : "Effacer"}</button></div>`).join("")}</div>` + carteSauvegarde();
+const carteSauvegarde = () => `<div class="carte"><b>Sauvegarde des photos</b>
+    <div class="sous">Les photos ne sont pas dans l'export des Réglages. Garde-en une copie (Fichiers, iCloud Drive) ; l'import les ajoute (même date et même pose : remplacée).</div>
+    <div class="ligne2"><button data-ph="exporter">Exporter</button><button data-ph="importer-fichier">Importer un fichier…</button></div>
+    ${etatSauvegarde ? `<div class="sous ph-alerte">${etatSauvegarde}</div>` : ""}</div>`;
+
+// ───────────────────────── sauvegarde : { format: "fittracking-photos-1", photos: [{ jour, pose, jpeg (base64) }] }
+let etatSauvegarde = "";
+const enBase64 = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = () => ko(r.error); r.readAsDataURL(blob); });
+async function exporterPhotos() {
+  if (!photos?.length) { etatSauvegarde = "Aucune photo à exporter."; rafraichir(); return; }
+  etatSauvegarde = "Préparation…"; rafraichir();
+  const liste = [];
+  for (const p of photos) liste.push({ jour: p.jour, pose: p.pose, jpeg: await enBase64(p.blob) });
+  const nom = `fittracking-photos-${new Date().toISOString().slice(0, 10)}.json`;
+  const f = new File([JSON.stringify({ format: "fittracking-photos-1", date: new Date().toISOString(), photos: liste })], nom, { type: "application/json" });
+  etatSauvegarde = `${liste.length} photos dans ${nom}.`; rafraichir();
+  if (navigator.canShare?.({ files: [f] })) { navigator.share({ files: [f], title: nom }).catch(() => {}); return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+/** Lit une sauvegarde et l'ajoute ; rend le nombre de photos ajoutées. */
+export async function importerSauvegarde(texte, { avancement = () => {} } = {}) {
+  const j = JSON.parse(texte);
+  if (j?.format !== "fittracking-photos-1" || !Array.isArray(j.photos)) throw new Error("ce fichier n'est pas une sauvegarde de photos FitTracking");
+  let n = 0;
+  for (const p of j.photos) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(p?.jour) || !POSES.some((x) => x.id === p.pose) || typeof p.jpeg !== "string") continue;
+    const brut = Uint8Array.from(atob(p.jpeg), (c) => c.charCodeAt(0));
+    const x = await versJpeg(new Blob([brut], { type: "image/jpeg" }));   // repasse par <img> : orientation, taille, lumière
+    await garder({ id: `${p.jour}:${p.pose}`, jour: p.jour, pose: p.pose, ...x, t: Date.now(), importee: true });
+    avancement(++n, j.photos.length);
+  }
+  return n;
+}
+function choisirSauvegarde() {
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = "application/json,.json";
+  inp.onchange = async () => {
+    const f = inp.files?.[0]; if (!f) return;
+    try {
+      const n = await importerSauvegarde(await f.text(), { avancement: (i, t) => { etatSauvegarde = `Import… ${i}/${t}`; rafraichir(); } });
+      etatSauvegarde = `${n} photo${n > 1 ? "s" : ""} importée${n > 1 ? "s" : ""} ✓`;
+    } catch (e) { etatSauvegarde = `Import impossible : ${e.message}`; }
+    await recharger();
+  };
+  inp.click();
+}
 
 /** Les clics de l'onglet (data-ph…). Rend true si le clic était pour lui. */
 export function clicPhotos(t, { analyser, md, toast, jour }) {
   if (!t) return false;
   if (t.dataset.ph === "nouvelle") { ouvrirSeance({ jour, toast }); return true; }
   if (t.dataset.ph === "importer") { ouvrirImport({ jour, toast }); return true; }
+  if (t.dataset.ph === "exporter") { exporterPhotos(); return true; }
+  if (t.dataset.ph === "importer-fichier") { choisirSauvegarde(); return true; }
   if (t.dataset.phPose) { choixPose = t.dataset.phPose; rafraichir(); return true; }
   if (t.dataset.phMode) { mode = t.dataset.phMode; avis = null; rafraichir(); return true; }
   if (t.dataset.ph === "tony-evolution" && analyser) { demanderTony({ analyser, md, evolution: true }); return true; }
@@ -204,7 +253,7 @@ async function demanderTony({ analyser, md, evolution = false }) {
   const images = [];
   for (const p of POSES) for (const [i, j] of D.entries()) {
     const x = de(j, p.id);
-    const quand = evolution ? `${i ? `+${ecartMois(a, j)} mois` : "départ"}` : i ? "après" : "avant";
+    const quand = evolution ? (i ? ecartTexte(a, j) : "départ") : i ? "après" : "avant";
     if (x) images.push({ legende: `${p.nom}, ${quand} (${j})`, base64: await reduite(x.blob, evolution ? 400 : 480) });
   }
   try {
