@@ -106,6 +106,7 @@ Dis s'il a progressé, de façon concrète :
 1. ce qui a changé, zone par zone, seulement ce qui se voit vraiment (épaules, bras, pecs, dos, taille, abdos, jambes) ;
 2. ce qui n'a pas bougé ou moins que le reste, et ce que ça suggère pour l'entraînement (un ou deux ajustements au plus) ;
 3. un mot d'encouragement honnête.
+Si tes bilans précédents sont fournis, appuie-toi dessus : dis si les points faibles que tu avais notés ont progressé, ce qui reste en retard depuis plusieurs bilans (c'est là qu'il faut ajuster le programme), et ne répète pas mot pour mot ce que tu as déjà dit.
 Prudence : lumière, posture, distance ou heure différentes changent beaucoup une photo ; signale-le quand c'est le cas plutôt que de conclure. Ne donne pas de pourcentage de masse grasse, ne commente pas l'apparence au-delà de la progression sportive, pas de jugement sur le corps. Si les photos ne permettent pas de juger, dis-le.
 Termine TOUJOURS par une dernière ligne, seule : HUMEUR: <neutre|content|sceptique|severe|repos> | <raison en quelques mots>`;
 

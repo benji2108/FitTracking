@@ -20,7 +20,7 @@ import { releverBoite, lireProgrammeEnvoye, lirePhotosEnvoyees, lireSeancesEnvoy
 import { deposerQuestion, attendreReponse } from "./tony-boite.js";
 import { profilDe } from "./analyse-mouvement.js";
 import { repondreTony, analyserSerie, MODELE_TONY, SYSTEME_PHOTOS, textePourClaude, versClaude } from "./coach.js";
-import { htmlPhotos, clicPhotos, changementPhotos, importerSauvegarde, rechargerPhotos } from "./photos.js";
+import { htmlPhotos, clicPhotos, changementPhotos, importerSauvegarde, rechargerPhotos, texteBilans } from "./photos.js";
 
 // « autre » : une séance hors rotation (cardio, rattrapage…).
 const TYPES = ["push", "pull", "legs", "autre"];
@@ -937,7 +937,7 @@ function dessinerPage(fond = false) {
   if (onglet === "progres") { app.innerHTML = progres(); return; }
   if (onglet === "sante") { app.innerHTML = sante(); return; }
   if (onglet === "tony") { app.innerHTML = ""; return; }   // le panneau #tony (majTony)
-  if (onglet === "photos") { app.innerHTML = htmlPhotos({ redessiner: () => { if (onglet === "photos") dessiner(); }, esc, jj, avecTony: !!analyserPhotos() }); return; }
+  if (onglet === "photos") { app.innerHTML = htmlPhotos({ redessiner: () => { if (onglet === "photos") dessiner(); }, esc, jj, md, avecTony: !!analyserPhotos() }); return; }
   const s = seanceDuJour();
   const p = prochaine();
   const c = ctx?.conseil;
@@ -4771,6 +4771,8 @@ function contexteDeTony() {
     const lignes = Object.entries(nv).filter(([, v]) => v).map(([n, v]) => `${n} : ${texteNote(v.note)}`);
     if (lignes.length) L.push("", `Niveaux de force estimés (barèmes strengthlevel, poids ${virgule(pc)} kg) : ${lignes.join(" ; ")}`);
   } catch {}
+  const bil = texteBilans(undefined, 2, 1200);
+  if (bil) L.push("", bil.replace("Tes bilans photo précédents", "Bilans photo de Tony (onglet Photos)"));
   const rc = Object.entries(recup()).filter(([, f]) => f >= 0.25);
   L.push("", rc.length ? `Récupération : encore fatigués : ${rc.map(([g, f]) => `${g} ${Math.round(f * 100)} %`).join(", ")}` : "Récupération : muscles récupérés.");
   const J = (ctx?.jours || []).slice(-7);
@@ -4915,7 +4917,8 @@ function contextePhotos(a, b, dates = [a, b]) {
   return [dates.length > 2 ? `Évolution sur ${duree}, photos à ${dates.length} dates : ${dates.join(", ")}.` : `Photos « avant » du ${a}, « après » du ${b} (${duree} d'écart).`,
     pa && pb && pa[0] !== pb[0] ? `Poids : ${[...new Map(poids.map((x) => [x[0], x])).values()].map((x) => `${virgule(x[1])} kg (le ${x[0]})`).join(" → ")}.` : "Poids : pas assez de pesées pour comparer.",
     `Séances notées entre les deux : ${n}.`,
-    `Programme : ${SEANCES.map((t) => `${t} : ${lireProgramme()[t].map((e) => e.nom).join(", ")}`).join(" | ")}`].join("\n");
+    `Programme : ${SEANCES.map((t) => `${t} : ${lireProgramme()[t].map((e) => e.nom).join(", ")}`).join(" | ")}`,
+    texteBilans()].filter(Boolean).join("\n");
 }
 function analyserPhotos() {
   if (cleClaude()) return ({ avant, apres, images, dates }) => analyserSerie({ cleApi: cleClaude(), exo: null, mesures: contextePhotos(avant, apres, dates), images, systeme: SYSTEME_PHOTOS });

@@ -118,8 +118,38 @@ const de = (jour, pose) => (photos || []).find((p) => p.jour === jour && p.pose 
 const reference = (pose) => (photos || []).find((p) => p.pose === pose);   // la plus ancienne (tri par id = date)
 
 /** Le HTML de l'onglet (synchrone, d'après ce qui est chargé) ; `redessiner` est rappelé quand ça change. */
-export function htmlPhotos({ redessiner, esc, jj, avecTony }) {
+// ───────────────────────── la mémoire des bilans de Tony (localStorage, partie de l'export des Réglages)
+export const CLE_BILANS = "carnet:bilans-photo";
+export const lireBilans = () => { try { const x = JSON.parse(localStorage.getItem(CLE_BILANS)); return Array.isArray(x) ? x : []; } catch { return []; } };
+/** Ajoute un bilan { le, dates, mode, texte } (les 30 derniers sont gardés) ; rend la liste. */
+export function garderBilan(b) {
+  const texte = String(b.texte || "").replace(/\n*HUMEUR:.*$/s, "").trim();
+  if (!texte) return lireBilans();
+  const L = [...lireBilans(), { le: b.le, dates: b.dates, mode: b.mode, texte: texte.slice(0, 6000) }].slice(-30);
+  try { localStorage.setItem(CLE_BILANS, JSON.stringify(L)); } catch {}
+  return L;
+}
+/** Les derniers bilans, du plus ancien au plus récent, en texte pour Tony (vide s'il n'y en a pas). */
+export function texteBilans(L = lireBilans(), n = 3, max = 1800) {
+  const D = L.slice(-n);
+  if (!D.length) return "";
+  return [`Tes bilans photo précédents (${D.length}, du plus ancien au plus récent) :`,
+    ...D.map((b) => `— Bilan du ${b.le} (${b.mode === "evolution" ? "évolution" : "avant / après"}, photos du ${b.dates?.[0]} au ${b.dates?.at(-1)}) :\n${b.texte.length > max ? b.texte.slice(0, max) + "…" : b.texte}`)].join("\n");
+}
+let effaceBilan = null;
+const carteBilans = (md, jj) => {
+  const L = lireBilans();
+  if (!L.length) return "";
+  return `<div class="carte"><b>Bilans de Tony</b>
+    <div class="sous">${L.length} bilan${L.length > 1 ? "s" : ""} gardé${L.length > 1 ? "s" : ""}. Tony relit les derniers à chaque nouvelle analyse, pour suivre tes points faibles dans le temps.</div>
+    ${L.map((b, i) => [b, i]).reverse().map(([b, i]) => `<details class="pause ph-bilan"><summary>${jj(b.le)} · ${b.mode === "evolution" ? "évolution" : "avant / après"} (${jj(b.dates?.[0] || b.le)} → ${jj(b.dates?.at(-1) || b.le)})</summary>
+      <div class="ph-avis">${md(b.texte)}</div>
+      <button class="lien petit" data-ph-bilan="${i}">${effaceBilan === i ? "Toucher encore pour effacer" : "Effacer ce bilan"}</button></details>`).join("")}</div>`;
+};
+
+export function htmlPhotos({ redessiner, esc, jj, avecTony, md = esc }) {
   rafraichir = redessiner;
+  mdBilans = md; jjBilans = jj;
   if (!charge) { charge = true; recharger(); }
   if (!photos) return `<div class="carte">Chargement des photos…</div>`;
   const J = jours();
@@ -164,7 +194,8 @@ export function htmlPhotos({ redessiner, esc, jj, avecTony }) {
   if (avis) h += `<div class="ph-avis">${avis}</div>`;
   return h + `</div>` + seancesPhoto(J, jj);
 }
-const seancesPhoto = (J, jj) => `<div class="carte"><b>Séances photo</b>${J.slice().reverse().map((j) => `<div class="ph-ligne"><span>${jj(j)} · ${POSES.filter((p) => de(j, p.id)).length}/4</span>
+let mdBilans = (x) => x, jjBilans = (x) => x;
+const seancesPhoto = (J, jj) => carteBilans(mdBilans, jjBilans) + `<div class="carte"><b>Séances photo</b>${J.slice().reverse().map((j) => `<div class="ph-ligne"><span>${jj(j)} · ${POSES.filter((p) => de(j, p.id)).length}/4</span>
     <button class="lien petit" data-ph-efface="${j}">${effaceConfirm === j ? "Toucher encore pour effacer" : "Effacer"}</button></div>`).join("")}</div>` + carteSauvegarde();
 const carteSauvegarde = () => `<div class="carte"><b>Sauvegarde des photos</b>
     <div class="sous">Les photos ne sont pas dans l'export des Réglages. Garde-en une copie (Fichiers, iCloud Drive) ; l'import les ajoute (même date et même pose : remplacée).</div>
@@ -222,6 +253,12 @@ export function clicPhotos(t, { analyser, md, toast, jour }) {
   if (t.dataset.phPose) { choixPose = t.dataset.phPose; rafraichir(); return true; }
   if (t.dataset.phMode) { mode = t.dataset.phMode; avis = null; rafraichir(); return true; }
   if (t.dataset.ph === "tony-evolution" && analyser) { demanderTony({ analyser, md, evolution: true }); return true; }
+  if (t.dataset.phBilan != null) {
+    const i = Number(t.dataset.phBilan);
+    if (effaceBilan !== i) { effaceBilan = i; rafraichir(); return true; }
+    const L = lireBilans(); L.splice(i, 1); try { localStorage.setItem(CLE_BILANS, JSON.stringify(L)); } catch {}
+    effaceBilan = null; rafraichir(); return true;
+  }
   if (t.dataset.phEfface) {
     const j = t.dataset.phEfface;
     if (effaceConfirm !== j) { effaceConfirm = j; setTimeout(() => { if (effaceConfirm === j) { effaceConfirm = null; rafraichir(); } }, 4000); rafraichir(); return true; }
@@ -260,6 +297,7 @@ async function demanderTony({ analyser, md, evolution = false }) {
   try {
     const r = await analyser({ avant: a, apres: b, images, dates: D });
     avis = md(r.texte);
+    garderBilan({ le: new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10), dates: D, mode: evolution ? "evolution" : "duo", texte: r.texte });
   } catch (e) { avis = `Tony n'a pas pu répondre : ${e.message}`; }
   attente = false; rafraichir();
 }

@@ -55,3 +55,17 @@ test("évolution : le premier mois ne garde que la photo de départ", async () =
   assert.equal(d[0], "2025-08-19");
   assert.ok(!d.includes("2025-08-26"));
 });
+
+test("bilans de Tony : gardés sans la ligne HUMEUR, 30 au plus, relus en texte", async () => {
+  const mem = new Map();
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) } });
+  const { garderBilan, lireBilans, texteBilans, CLE_BILANS } = await import("../photos.js");
+  localStorage.removeItem(CLE_BILANS);
+  assert.equal(texteBilans(), "");
+  garderBilan({ le: "2026-12-28", dates: ["2025-08-19", "2026-12-26"], mode: "evolution", texte: "Épaules en progrès, dos en retard.\nHUMEUR: content | bien" });
+  assert.deepEqual(lireBilans()[0].texte, "Épaules en progrès, dos en retard.");
+  for (let i = 0; i < 35; i++) garderBilan({ le: "2027-01-01", dates: ["a", "b"], mode: "duo", texte: `n${i}` });
+  assert.equal(lireBilans().length, 30);
+  const t = texteBilans(undefined, 2);
+  assert.match(t, /n33/); assert.match(t, /n34/); assert.doesNotMatch(t, /n32/);
+});
