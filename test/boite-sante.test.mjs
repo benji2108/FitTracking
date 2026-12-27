@@ -44,3 +44,20 @@ test("clé refusée ou sans accès : une erreur en français", async () => {
   await assert.rejects(releverBoite({ cle: "k", brut: null, fetch: faux([], 401).f }), /clé GitHub refusée/);
   await assert.rejects(releverBoite({ cle: "k", brut: null, fetch: faux([], 404).f }), /n'a pas accès/);
 });
+
+test("photos envoyées du Mac : morceaux recollés dans l'ordre, ticket incomplet laissé pour plus tard", async () => {
+  const { lirePhotosEnvoyees } = await import("../boite-sante.js");
+  const corps = (l) => "Photos.\n\n```json\n" + JSON.stringify(l) + "\n```";
+  const tickets = [
+    { number: 7, title: "photos-envoi a", body: corps([{ jour: "2025-08-19", pose: "face", parts: 2 }, { jour: "2026-06-08", pose: "dos", parts: 1 }]) },
+    { number: 8, title: "photos-envoi b", body: corps([{ jour: "2026-01-01", pose: "face", parts: 2 }]) },
+    { number: 9, title: "sante", body: "" },
+  ];
+  const coms = { 7: ["<!-- photo 1/2 -->\nCD==", "<!-- photo 1/1 -->\nAB", "<!-- photo 2/1 -->\nXY=="], 8: ["<!-- photo 1/1 -->\nAA"] };
+  const f = async (url) => {
+    const m = url.match(/issues\/(\d+)\/comments/);
+    return { ok: true, status: 200, json: async () => (m ? (coms[m[1]] || []).map((body) => ({ body })) : tickets) };
+  };
+  const r = await lirePhotosEnvoyees({ cle: "k", fetch: f });
+  assert.deepEqual(r, [{ numero: 7, photos: [{ jour: "2025-08-19", pose: "face", jpeg: "ABCD==" }, { jour: "2026-06-08", pose: "dos", jpeg: "XY==" }] }]);
+});

@@ -75,11 +75,14 @@ async function supprimerPhotos() {
 }
 async function retrouverPhotos() {
   const fermes = (await gh(`repos/${DEPOT}/issues?state=closed&per_page=50`).catch(() => [])) || [];
-  for (const t of fermes) if (/^tony\b/.test(t.title) && lireQuestion(t.body)?.enCommentaires?.length) aSupprimer.set(t.number, Date.parse(t.closed_at) || 0);
+  for (const t of fermes) if ((/^tony\b/.test(t.title) && lireQuestion(t.body)?.enCommentaires?.length) || /^photos-envoi\b/.test(t.title)) aSupprimer.set(t.number, Date.parse(t.closed_at) || 0);
 }
+// Les envois de photos vers l'appli (photos-envoi) : fermés par l'appli une fois importés, supprimés ici ensuite.
+let derniereRecherche = 0;
 
 const essais = new Map();
 async function tour() {
+  if (Date.now() - derniereRecherche > 5 * 60e3) { derniereRecherche = Date.now(); await retrouverPhotos(); }
   await supprimerPhotos();
   const tickets = (await gh(`repos/${DEPOT}/issues?state=open&sort=created&direction=asc&per_page=20`)) || [];
   for (const t of tickets.filter((x) => !x.pull_request && /^tony\b/.test(x.title))) {
@@ -93,7 +96,6 @@ async function tour() {
 }
 
 journal(`Tony sur le Mac : relève ${DEPOT} toutes les ${PAUSE / 1000} s`);
-await retrouverPhotos();
 for (;;) {
   try { await tour(); } catch (e) { journal("relève impossible :", e.message); }
   await new Promise((r) => setTimeout(r, PAUSE));

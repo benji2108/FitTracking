@@ -16,11 +16,11 @@ import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
 import { construireContexte, rotationValide, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
 import { lireExport, fusionner, resumeSante } from "./sante-import.js";
-import { releverBoite, lireProgrammeEnvoye, fermerTickets, DEPOT_SANTE } from "./boite-sante.js";
+import { releverBoite, lireProgrammeEnvoye, lirePhotosEnvoyees, fermerTickets, DEPOT_SANTE } from "./boite-sante.js";
 import { deposerQuestion, attendreReponse } from "./tony-boite.js";
 import { profilDe } from "./analyse-mouvement.js";
 import { repondreTony, analyserSerie, MODELE_TONY, SYSTEME_PHOTOS, textePourClaude, versClaude } from "./coach.js";
-import { htmlPhotos, clicPhotos, changementPhotos } from "./photos.js";
+import { htmlPhotos, clicPhotos, changementPhotos, importerSauvegarde, rechargerPhotos } from "./photos.js";
 
 // « autre » : une séance hors rotation (cardio, rattrapage…).
 const TYPES = ["push", "pull", "legs", "autre"];
@@ -2034,6 +2034,19 @@ async function recevoirProgramme(cle) {
   await fermerTickets({ cle, numeros });
 }
 
+// Des photos de progression envoyées du Mac (ticket « photos-envoi ») : ajoutées à l'onglet Photos, le ticket fermé
+// (le Mac le supprime ensuite en entier, photos comprises).
+async function recevoirPhotos(cle) {
+  for (const e of await lirePhotosEnvoyees({ cle })) {
+    try {
+      const n = await importerSauvegarde(JSON.stringify({ format: "fittracking-photos-1", photos: e.photos }));
+      await fermerTickets({ cle, numeros: [e.numero] });
+      await rechargerPhotos();
+      toast(`${n} photo${n > 1 ? "s" : ""} de progression reçue${n > 1 ? "s" : ""} du Mac (onglet Photos)`);
+    } catch (err) { console.warn("photos du Mac non importées", err?.message); }
+  }
+}
+
 // La relève automatique (boite-sante.js) : à l'ouverture et au retour à l'écran, au plus une fois toutes les 10 min.
 let boiteVue = 0, boiteEnCours = false, boiteErreur = "";
 async function releverSante(bavard = false) {
@@ -2044,6 +2057,7 @@ async function releverSante(bavard = false) {
     const r = await releverBoite({ cle, brut: lire("carnet:sante-brut", null) });
     boiteErreur = "";
     await recevoirProgramme(cle);
+    await recevoirPhotos(cle);
     if (r.jours) { ecrire("carnet:sante-brut", r.brut); toast(`Santé mise à jour : ${r.jours} jour${r.jours > 1 ? "s" : ""}, ${r.lignes} mesures`); await charger(); dessiner(); }
     else if (bavard) toast(r.tickets ? `Boîte relevée, mais rien de lisible (${r.ignorees} ligne${r.ignorees > 1 ? "s" : ""} ignorée${r.ignorees > 1 ? "s" : ""})` : "Boîte santé vide : le raccourci n'a encore rien envoyé");
   } catch (e) { boiteErreur = e?.message || "réseau"; if (bavard) toast("Santé automatique : " + boiteErreur); }

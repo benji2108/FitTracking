@@ -106,6 +106,7 @@ async function migrer() {
     localStorage.setItem("carnet:photos-migrees", "1");
   } catch {}
 }
+export const rechargerPhotos = () => recharger();
 async function recharger() {
   await migrer();
   photos = (await toutes().catch(() => [])).sort((a, b) => a.id.localeCompare(b.id));

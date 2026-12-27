@@ -53,3 +53,33 @@ export async function fermerTickets({ cle, numeros, depot = DEPOT_SANTE, fetch: 
   const tetes = { Authorization: `Bearer ${cle}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" };
   for (const n of numeros) { try { await f(`${API}${depot}/issues/${n}`, { method: "PATCH", headers: tetes, body: JSON.stringify({ state: "closed" }) }); } catch {} }
 }
+
+/**
+ * Des photos envoyées depuis le Mac (ticket « photos-envoi … ») : le corps porte la liste { jour, pose, parts } en
+ * bloc JSON, les commentaires les morceaux de chaque JPEG en base64 (« <!-- photo i/k --> », un commentaire GitHub
+ * tient 65 536 caractères). Rend les photos reconstituées, par ticket ; un ticket incomplet est laissé pour plus tard.
+ * @returns {Promise<{ numero, photos: { jour, pose, jpeg }[] }[]>}
+ */
+export async function lirePhotosEnvoyees({ cle, depot = DEPOT_SANTE, fetch: f = globalThis.fetch }) {
+  const tetes = { Authorization: `Bearer ${cle}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+  const rep = await f(`${API}${depot}/issues?state=open&sort=created&direction=asc&per_page=50`, { headers: tetes, cache: "no-store" });
+  if (!rep.ok) return [];
+  const out = [];
+  for (const t of (await rep.json()).filter((x) => !x.pull_request && /^photos-envoi\b/.test(x.title || ""))) {
+    const m = String(t.body || "").match(/```json\n([\s\S]*?)\n```/);
+    let liste; try { liste = JSON.parse(m[1]); } catch { continue; }
+    if (!Array.isArray(liste)) continue;
+    const morceaux = new Map();
+    for (let page = 1; page <= 20; page++) {
+      const r = await f(`${API}${depot}/issues/${t.number}/comments?per_page=100&page=${page}`, { headers: tetes, cache: "no-store" });
+      if (!r.ok) break;
+      const coms = await r.json();
+      for (const c of coms) { const x = String(c.body || "").match(/^<!-- photo (\d+)\/(\d+) -->\n([A-Za-z0-9+/=\s]+)$/); if (x) morceaux.set(`${x[1]}/${x[2]}`, x[3].replace(/\s/g, "")); }
+      if (coms.length < 100) break;
+    }
+    const photos = liste.map((p, i) => ({ jour: p.jour, pose: p.pose, jpeg: Array.from({ length: p.parts }, (_, k) => morceaux.get(`${i + 1}/${k + 1}`)) }));
+    if (photos.some((p) => p.jpeg.some((x) => x == null))) continue;   // encore en cours d'envoi
+    out.push({ numero: t.number, photos: photos.map((p) => ({ ...p, jpeg: p.jpeg.join("") })) });
+  }
+  return out;
+}
