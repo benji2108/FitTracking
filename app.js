@@ -4873,19 +4873,21 @@ window.visualViewport?.addEventListener("resize", tailleTony);
 window.visualViewport?.addEventListener("scroll", tailleTony);
 // Tony compare deux séances photo (photos.js) : par l'API si une clé Claude est là, sinon par le Mac. Les photos du
 // corps passent en mode « prive » : le Mac supprime le ticket entier une fois la réponse lue.
-function contextePhotos(a, b) {
+function contextePhotos(a, b, dates = [a, b]) {
   const P = pesees(), proche = (j) => P.reduce((m, x) => (Math.abs(Date.parse(x[0]) - Date.parse(j)) < Math.abs(Date.parse(m?.[0] ?? 0) - Date.parse(j)) ? x : m), null);
   const pa = proche(a), pb = proche(b);
   const n = toutesSeances().filter((x) => x.jour > a && x.jour <= b && x.exos?.some((e) => e.series?.length)).length;
-  return [`Photos « avant » du ${a}, « après » du ${b} (${Math.round((Date.parse(b) - Date.parse(a)) / 864e5)} jours d'écart).`,
-    pa && pb ? `Poids : ${virgule(pa[1])} kg (le ${pa[0]}) → ${virgule(pb[1])} kg (le ${pb[0]}).` : "Poids : pas assez de pesées pour comparer.",
+  const duree = `${Math.round((Date.parse(b) - Date.parse(a)) / 864e5)} jours`;
+  const poids = dates.map((j) => proche(j)).filter(Boolean);
+  return [dates.length > 2 ? `Évolution sur ${duree}, photos à ${dates.length} dates : ${dates.join(", ")}.` : `Photos « avant » du ${a}, « après » du ${b} (${duree} d'écart).`,
+    pa && pb && pa[0] !== pb[0] ? `Poids : ${[...new Map(poids.map((x) => [x[0], x])).values()].map((x) => `${virgule(x[1])} kg (le ${x[0]})`).join(" → ")}.` : "Poids : pas assez de pesées pour comparer.",
     `Séances notées entre les deux : ${n}.`,
     `Programme : ${SEANCES.map((t) => `${t} : ${lireProgramme()[t].map((e) => e.nom).join(", ")}`).join(" | ")}`].join("\n");
 }
 function analyserPhotos() {
-  if (cleClaude()) return ({ avant, apres, images }) => analyserSerie({ cleApi: cleClaude(), exo: null, mesures: contextePhotos(avant, apres), images, systeme: SYSTEME_PHOTOS });
-  if (cleGithub()) return async ({ avant, apres, images }) => {
-    const numero = await deposerQuestion({ cle: cleGithub(), uid: `${Date.now().toString(36)}-${nouvelId()}`, genre: "photos", prive: true, images, message: contextePhotos(avant, apres) });
+  if (cleClaude()) return ({ avant, apres, images, dates }) => analyserSerie({ cleApi: cleClaude(), exo: null, mesures: contextePhotos(avant, apres, dates), images, systeme: SYSTEME_PHOTOS });
+  if (cleGithub()) return async ({ avant, apres, images, dates }) => {
+    const numero = await deposerQuestion({ cle: cleGithub(), uid: `${Date.now().toString(36)}-${nouvelId()}`, genre: "photos", prive: true, images, message: contextePhotos(avant, apres, dates) });
     return attendreReponse({ cle: cleGithub(), numero, delai: 300e3 });
   };
   return null;

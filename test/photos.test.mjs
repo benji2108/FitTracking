@@ -35,3 +35,15 @@ test("la base des photos de progression n'est pas celle de la file d'envoi de l'
   assert.deepEqual(ph, ["carnet-photos-progres"]);
   assert.ok(!app.includes(ph[0]), `${ph[0]} déjà utilisé par app.js`);
 });
+
+test("évolution : toutes les dates s'il y en a peu, une par mois au-delà de 12, au plus N réparties (première et dernière)", async () => {
+  const { datesEvolution } = await import("../photos.js");
+  const J = ["2026-01-05", "2026-01-20", "2026-02-10", "2026-03-01"];
+  assert.deepEqual(datesEvolution(J), J);
+  const beaucoup = Array.from({ length: 20 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i * 14)).toISOString().slice(0, 10));
+  const m = datesEvolution(beaucoup);
+  assert.equal(m[0], beaucoup[0]); assert.equal(m.at(-1), beaucoup.at(-1));
+  assert.ok(m.length <= 11 && new Set(m.map((j) => j.slice(0, 7))).size >= m.length - 1);
+  const cinq = datesEvolution(beaucoup, 5);
+  assert.equal(cinq.length, 5); assert.equal(cinq[0], m[0]); assert.equal(cinq.at(-1), m.at(-1));
+});

@@ -70,7 +70,22 @@ export function comparerLumiere(m, ref) {
 
 // ───────────────────────── état de l'onglet
 let photos = null, urls = new Map(), charge = false, rafraichir = () => {};
-let choixPose = "face", avant = null, apres = null, avis = null, attente = false, effaceConfirm = null;
+let choixPose = "face", avant = null, apres = null, avis = null, attente = false, effaceConfirm = null, mode = "evolution";
+
+/** Les dates à montrer pour suivre l'évolution : toutes s'il y en a peu, sinon la dernière de chaque mois (la toute
+ *  première gardée). `max` : au plus tant de dates, réparties régulièrement, première et dernière toujours là. */
+export function datesEvolution(J, max = Infinity) {
+  let d = J;
+  if (J.length > 12) {
+    const parMois = new Map();
+    for (const j of J) parMois.set(j.slice(0, 7), j);
+    d = [...new Set([J[0], ...parMois.values()])].sort();
+  }
+  if (d.length <= max) return d;
+  const pas = (d.length - 1) / (max - 1);
+  return [...new Set(Array.from({ length: max }, (_, i) => d[Math.round(i * pas)]))];
+}
+const ecartMois = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / (30.44 * 864e5)));
 const urlDe = (p) => { if (!urls.has(p.id)) urls.set(p.id, URL.createObjectURL(p.blob)); return urls.get(p.id); };
 // Les photos enregistrées par la v88 (dans « carnet-photos », par erreur) sont recopiées une fois dans la bonne base.
 async function migrer() {
@@ -116,9 +131,25 @@ export function htmlPhotos({ redessiner, esc, jj, avecTony }) {
       <div class="ph-poses">${POSES.map((p) => `<div>${mannequin(p.id)}<span>${esc(p.nom)}</span></div>`).join("")}</div>
       <ul class="ph-conseils">${CONSEILS.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></details></div>`;
   if (!J.length) return h;
-  h += `<div class="carte"><b>Avant / après</b>
-    <div class="motifs">${POSES.map((p) => `<button data-ph-pose="${p.id}" class="${p.id === choixPose ? "choisi" : ""}">${esc(p.nom)}</button>`).join("")}</div>
-    <div class="ph-duo">${[["avant", a], ["apres", b]].map(([cote, j]) => {
+  const nomPose = esc(POSES.find((x) => x.id === choixPose).nom);
+  h += `<div class="carte"><div class="periode">${[["evolution", "Évolution"], ["duo", "Avant / après"]].map(([m, t]) => `<button data-ph-mode="${m}" class="${m === mode ? "choisi" : ""}">${t}</button>`).join("")}</div>
+    <div class="motifs">${POSES.map((p) => `<button data-ph-pose="${p.id}" class="${p.id === choixPose ? "choisi" : ""}">${esc(p.nom)}</button>`).join("")}</div>`;
+  if (mode === "evolution") {
+    const D = datesEvolution(J).filter((j) => de(j, choixPose));
+    const mois = D.length > 1 ? ecartMois(D[0], D[D.length - 1]) : 0;
+    h += D.length ? `<div class="sous">${D.length} photo${D.length > 1 ? "s" : ""} « ${nomPose} »${mois ? ` sur ${mois} mois` : ""}${J.length > 12 ? " (une par mois)" : ""}, de la plus ancienne à la plus récente.</div>
+      <div class="ph-frise">${D.map((j, i) => `<figure><img src="${urlDe(de(j, choixPose))}" alt="${nomPose} du ${jj(j)}"><figcaption>${jj(j)}${i ? `<small>+${ecartMois(D[0], j)} mois</small>` : "<small>départ</small>"}</figcaption></figure>`).join("")}</div>`
+      : `<div class="sous">Pas encore de photo « ${nomPose} ».</div>`;
+    if (J.length < 2) h += `<div class="sous">Reprends tes photos toutes les 2 à 4 semaines : l'évolution se voit sur 2 à 3 mois et plus.</div>`;
+    else if (avecTony) {
+      const S = datesEvolution(J, 5);
+      h += `<button class="ph-tony" data-ph="tony-evolution" ${attente ? "disabled" : ""}>${attente ? "Tony regarde ton évolution…" : `Tony : mon évolution sur ${Math.max(1, ecartMois(J[0], J[J.length - 1]))} mois (${S.length} dates, 4 poses)`}</button>`;
+    }
+    if (avis) h += `<div class="ph-avis">${avis}</div>`;
+    h += `</div>`;
+    return h + seancesPhoto(J, jj);
+  }
+  h += `<div class="ph-duo">${[["avant", a], ["apres", b]].map(([cote, j]) => {
       const p = de(j, choixPose);
       return `<div><select data-ph-date="${cote}" aria-label="date ${cote}">${J.map((x) => `<option value="${x}" ${x === j ? "selected" : ""}>${jj(x)}</option>`).join("")}</select>
         ${p ? `<img src="${urlDe(p)}" alt="${esc(POSES.find((x) => x.id === choixPose).nom)} du ${jj(j)}">` : `<div class="ph-vide">pas de photo « ${esc(POSES.find((x) => x.id === choixPose).nom)} » ce jour-là</div>`}</div>`;
@@ -128,10 +159,10 @@ export function htmlPhotos({ redessiner, esc, jj, avecTony }) {
   if (avecTony && a !== b) h += `<button class="ph-tony" data-ph="tony" ${attente ? "disabled" : ""}>${attente ? "Tony compare tes photos…" : `Tony : ai-je progressé ? (${jj(a)} → ${jj(b)})`}</button>`;
   else if (a === b) h += `<div class="sous">Choisis deux dates différentes pour comparer.</div>`;
   if (avis) h += `<div class="ph-avis">${avis}</div>`;
-  h += `</div><div class="carte"><b>Séances photo</b>${J.slice().reverse().map((j) => `<div class="ph-ligne"><span>${jj(j)} · ${POSES.filter((p) => de(j, p.id)).length}/4</span>
-    <button class="lien petit" data-ph-efface="${j}">${effaceConfirm === j ? "Toucher encore pour effacer" : "Effacer"}</button></div>`).join("")}</div>`;
-  return h;
+  return h + `</div>` + seancesPhoto(J, jj);
 }
+const seancesPhoto = (J, jj) => `<div class="carte"><b>Séances photo</b>${J.slice().reverse().map((j) => `<div class="ph-ligne"><span>${jj(j)} · ${POSES.filter((p) => de(j, p.id)).length}/4</span>
+    <button class="lien petit" data-ph-efface="${j}">${effaceConfirm === j ? "Toucher encore pour effacer" : "Effacer"}</button></div>`).join("")}</div>`;
 
 /** Les clics de l'onglet (data-ph…). Rend true si le clic était pour lui. */
 export function clicPhotos(t, { analyser, md, toast, jour }) {
@@ -139,6 +170,8 @@ export function clicPhotos(t, { analyser, md, toast, jour }) {
   if (t.dataset.ph === "nouvelle") { ouvrirSeance({ jour, toast }); return true; }
   if (t.dataset.ph === "importer") { ouvrirImport({ jour, toast }); return true; }
   if (t.dataset.phPose) { choixPose = t.dataset.phPose; rafraichir(); return true; }
+  if (t.dataset.phMode) { mode = t.dataset.phMode; avis = null; rafraichir(); return true; }
+  if (t.dataset.ph === "tony-evolution" && analyser) { demanderTony({ analyser, md, evolution: true }); return true; }
   if (t.dataset.phEfface) {
     const j = t.dataset.phEfface;
     if (effaceConfirm !== j) { effaceConfirm = j; setTimeout(() => { if (effaceConfirm === j) { effaceConfirm = null; rafraichir(); } }, 4000); rafraichir(); return true; }
@@ -162,16 +195,20 @@ async function reduite(blob, large = 480) {
   c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", 0.72).split(",")[1];
 }
-async function demanderTony({ analyser, md }) {
-  const J = jours(), a = avant || J[0], b = apres || J[J.length - 1];
-  const images = [];
-  for (const p of POSES) for (const [j, quand] of [[a, "avant"], [b, "après"]]) {
-    const x = de(j, p.id);
-    if (x) images.push({ legende: `${p.nom}, ${quand} (${j})`, base64: await reduite(x.blob) });
-  }
+async function demanderTony({ analyser, md, evolution = false }) {
+  const J = jours();
+  // Évolution : jusqu'à 5 dates réparties sur toute la période ; avant / après : les deux dates choisies.
+  const D = evolution ? datesEvolution(J, 5) : [avant || J[0], apres || J[J.length - 1]];
+  const a = D[0], b = D[D.length - 1];
   attente = true; avis = null; rafraichir();
+  const images = [];
+  for (const p of POSES) for (const [i, j] of D.entries()) {
+    const x = de(j, p.id);
+    const quand = evolution ? `${i ? `+${ecartMois(a, j)} mois` : "départ"}` : i ? "après" : "avant";
+    if (x) images.push({ legende: `${p.nom}, ${quand} (${j})`, base64: await reduite(x.blob, evolution ? 400 : 480) });
+  }
   try {
-    const r = await analyser({ avant: a, apres: b, images });
+    const r = await analyser({ avant: a, apres: b, images, dates: D });
     avis = md(r.texte);
   } catch (e) { avis = `Tony n'a pas pu répondre : ${e.message}`; }
   attente = false; rafraichir();

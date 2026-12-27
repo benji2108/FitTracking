@@ -903,6 +903,11 @@
   .ph-avis { margin-top: 12px; line-height: 1.45; }
   .ph-ligne { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--ligne); }
   .ph-ligne:last-child { border-bottom: 0; }
+  .ph-frise { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; margin-top: 8px; padding-bottom: 6px; }
+  .ph-frise figure { margin: 0; flex: 0 0 42%; scroll-snap-align: start; }
+  .ph-frise img { width: 100%; border-radius: 10px; display: block; }
+  .ph-frise figcaption { text-align: center; font-size: 13px; margin-top: 4px; }
+  .ph-frise small { display: block; color: var(--doux); font-size: 12px; }
   .ph-second { width: 100%; min-height: 46px; margin-top: 8px; border: 1px solid var(--ligne); border-radius: 14px; background: var(--carte2); color: var(--texte); font-size: 15px; }
   .mannequin { display: block; height: 100%; }
   .ph-poses { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; text-align: center; font-size: 12px; color: var(--doux); }
