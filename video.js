@@ -6,7 +6,7 @@
 // utilisation puis gardés par le service worker, ce qui permet de filmer ensuite sans réseau.
 
 import { suiviSerie, profilDe } from "./analyse-mouvement.js";
-import { analyserSerie } from "./coach.js";
+import { analyserSerie, analysePourClaude, versClaude } from "./coach.js";
 
 const MP = new URL("./vendor/mediapipe/", import.meta.url).href;
 // Les segments dessinés (indices BlazePose) : bras, tronc, jambes.
@@ -151,6 +151,32 @@ export function ouvrirFilm({ nom, vise, cleApi, noter, fermer }) {
     bilan = suivi.bilan(vise);
     parler(`Série terminée : ${bilan.reps} répétition${bilan.reps > 1 ? "s" : ""}. ${bilan.verdict === "lourd" ? "Charge lourde." : bilan.verdict === "leger" ? "Trop léger." : ""}`, true);
     afficherBilan();
+    preparerImages();
+  }
+
+  // Les images clés en fichiers JPEG, prêtes avant le geste : la feuille de partage d'iOS doit s'ouvrir sans attente.
+  let fichiers = [];
+  const IMAGES = () => [["Position de départ", caps.depart], ["Première répétition, au bout du mouvement", caps.premiere], ["Dernière répétition, au bout du mouvement", caps.derniere]].filter(([, c]) => c);
+  function preparerImages() {
+    fichiers = [];
+    IMAGES().forEach(([legende, c], i) => c.toBlob((bl) => { if (bl) fichiers[i] = Object.assign(new File([bl], `serie-${i + 1}.jpg`, { type: "image/jpeg" }), { legende }); }, "image/jpeg", 0.8));
+  }
+  function mesuresTexte() {
+    const b = bilan;
+    return [`répétitions comptées : ${b.reps}${vise ? ` (visées : ${vise})` : ""}`, `répétitions partielles : ${b.partielles}`,
+      `durée de chaque montée (ms) : ${b.durees.map((d) => Math.round(d)).join(", ") || "aucune"}`,
+      `perte de vitesse en fin de série : ${b.perte == null ? "non mesurable" : `${Math.round(b.perte * 100)} %`}`,
+      `défauts repérés : ${Object.entries(b.defauts).map(([k, n]) => `${profil.conseils[k] || k} (${n} rép.)`).join(", ") || "aucun"}`,
+      `verdict de l'appli : ${b.texte}`].join("\n");
+  }
+  function demanderDansClaude() {
+    const f = fichiers.filter(Boolean);
+    const texte = analysePourClaude({ exo: nom, mesures: mesuresTexte(), legendes: f.map((x) => x.legende) });
+    versClaude(texte, f).then((r) => {
+      const zone = $(".film-tony");
+      if (r === "copie") zone.textContent = "Texte copié : colle-le dans Claude (les images n'ont pas pu être jointes).";
+      else if (r === "partage") zone.textContent = "Envoyé vers Claude. Si le texte n'apparaît pas, il est aussi copié : colle-le.";
+    });
   }
 
   function afficherBilan() {
@@ -166,7 +192,8 @@ export function ouvrirFilm({ nom, vise, cleApi, noter, fermer }) {
       ${defs ? `<ul class="film-defauts">${defs}</ul>` : ""}
       <div class="film-actions">
         ${b.reps ? `<button type="button" class="film-noter" data-film="noter">Noter ${b.reps} rép.</button>` : ""}
-        <button type="button" data-film="tony" ${caps.premiere || caps.depart ? "" : "disabled"}>Demander à Tony</button>
+        ${cleApi ? `<button type="button" data-film="tony" ${caps.premiere || caps.depart ? "" : "disabled"}>Demander à Tony</button>` : ""}
+        <button type="button" data-film="claude">Demander dans Claude ↗</button>
       </div>
       <div class="film-tony">${tony ? esc(tony) : ""}</div>
       <p class="sous">Mesures approximatives (caméra du téléphone) : un repère, pas un verdict de coach diplômé.</p>`;
@@ -176,14 +203,8 @@ export function ouvrirFilm({ nom, vise, cleApi, noter, fermer }) {
     const zone = $(".film-tony"), bouton = corps.querySelector('[data-film="tony"]');
     if (!cleApi) { zone.textContent = "Ajoute ta clé API Claude dans Réglages pour demander à Tony."; return; }
     bouton.disabled = true; zone.textContent = "Tony regarde ta série…";
-    const b = bilan;
-    const images = [["Position de départ", caps.depart], ["Première répétition, au bout du mouvement", caps.premiere], ["Dernière répétition, au bout du mouvement", caps.derniere]]
-      .filter(([, c]) => c).map(([legende, c]) => ({ legende, base64: c.toDataURL("image/jpeg", 0.75).split(",")[1] }));
-    const mesures = [`répétitions comptées : ${b.reps}${vise ? ` (visées : ${vise})` : ""}`, `répétitions partielles : ${b.partielles}`,
-      `durée de chaque montée (ms) : ${b.durees.map((d) => Math.round(d)).join(", ") || "aucune"}`,
-      `perte de vitesse en fin de série : ${b.perte == null ? "non mesurable" : `${Math.round(b.perte * 100)} %`}`,
-      `défauts repérés : ${Object.entries(b.defauts).map(([k, n]) => `${profil.conseils[k] || k} (${n} rép.)`).join(", ") || "aucun"}`,
-      `verdict de l'appli : ${b.texte}`].join("\n");
+    const images = IMAGES().map(([legende, c]) => ({ legende, base64: c.toDataURL("image/jpeg", 0.75).split(",")[1] }));
+    const mesures = mesuresTexte();
     try {
       const r = await analyserSerie({ cleApi, exo: nom, mesures, images });
       tony = r.texte; zone.textContent = r.texte;
@@ -216,6 +237,7 @@ export function ouvrirFilm({ nom, vise, cleApi, noter, fermer }) {
     else if (a === "camera") { face = face === "user" ? "environment" : "user"; demarrerCamera().catch(() => {}); }
     else if (a === "noter") { const n = bilan.reps; quitter(); noter(n); }
     else if (a === "tony") demanderTony();
+    else if (a === "claude") demanderDansClaude();
   }
   corps.addEventListener("click", clic);
   dlg.addEventListener("cancel", annuler);

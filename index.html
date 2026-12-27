@@ -811,6 +811,7 @@
   .t-tete img { width: 56px; height: 56px; border-radius: 50%; border: 2px solid var(--ligne); flex: none; }
   #tony.ecrit .t-tete img { border-color: var(--accent); box-shadow: var(--lueur); }
   .t-tete div { flex: 1; min-width: 0; }
+  #t-claude { padding: 0 12px; white-space: nowrap; }
   .t-tete b { display: block; font: 600 18px/1.25 var(--titre); }
   .t-tete span { display: block; color: var(--doux); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .t-tete button, .t-idees button, .t-renvoi button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--ligne);
@@ -939,6 +940,7 @@
 </dialog>
 <section id="tony" aria-label="Discussion avec Coach Tony">
   <div class="t-tete"><img id="t-visage" src="tony/neutre.jpg" alt="Tony" width="56" height="56"><div><b>Coach Tony</b><span id="t-etat" role="status"></span></div>
+    <button type="button" id="t-claude" data-tony-claude aria-label="Demander dans l'app Claude">Claude ↗</button>
     <button type="button" id="t-nouvelle" data-tony-nouvelle hidden>Nouvelle</button></div>
   <div id="t-fil" role="log"></div>
   <div class="t-saisie"><textarea id="t-texte" rows="1" maxlength="4000" placeholder="Écris à Tony…" aria-label="Message à Tony"></textarea>

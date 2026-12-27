@@ -135,3 +135,44 @@ export async function analyserSerie({ cleApi, exo, mesures, images }) {
     throw e;
   }
 }
+
+// ───────────────────────── « Demander dans Claude » : sans clé API, la question part dans l'app Claude
+
+// Les consignes de Tony sans la ligne HUMEUR (elle ne sert qu'à choisir le portrait dans FitTracking).
+const sansHumeur = (s) => s.replace(/\n[^\n]*Termine TOUJOURS[\s\S]*$/, "").trim();
+
+/** Tout ce que Tony aurait reçu par l'API, en un texte à coller dans une conversation Claude. */
+export function textePourClaude({ contexte, seance, fil, question }) {
+  const L = ["Pour cette conversation, joue le rôle de Coach Tony, mon coach de musculation. Tes consignes :", "", sansHumeur(SYSTEME_TONY), "",
+    "──── Mes données (carnet FitTracking) ────", String(contexte || "").trim()];
+  if (seance) L.push("", "Séance du jour, telle que notée à l'instant :", seance);
+  const echanges = (fil || []).filter((m) => String(m.texte ?? "").trim());
+  if (echanges.length) L.push("", "──── Ce qu'on s'est déjà dit aujourd'hui ────", ...echanges.map((m) => `${m.qui === "tony" ? "Tony" : "Moi"} : ${m.texte}`));
+  L.push("", "──── Ma question ────", String(question || "").trim());
+  return L.join("\n");
+}
+
+/** La série filmée : consignes d'analyse, mesures, et la liste des images jointes (dans l'ordre). */
+export function analysePourClaude({ exo, mesures, legendes }) {
+  return [sansHumeur(SYSTEME_ANALYSE), "",
+    `Images jointes, dans l'ordre : ${(legendes || []).map((l, i) => `${i + 1}. ${l}`).join(" ; ") || "aucune"}.`, "",
+    `Exercice : ${exo}`, "Mesures de l'appli :", mesures].join("\n");
+}
+
+/**
+ * Envoie vers l'app Claude : feuille de partage d'iOS (texte, et images s'il y en a), le texte étant aussi copié au
+ * cas où l'app ne le reprend pas. Sans feuille de partage : copie, puis claude.ai s'ouvre.
+ * À appeler directement dans le geste (pas d'attente avant) : iOS refuse le partage sinon.
+ * @returns {Promise<"partage"|"copie"|"annule">}
+ */
+export async function versClaude(texte, fichiers = []) {
+  const copie = navigator.clipboard?.writeText(texte).then(() => true, () => false) ?? Promise.resolve(false);
+  const donnees = fichiers.length ? { text: texte, files: fichiers } : { text: texte };
+  if (navigator.share && (!navigator.canShare || navigator.canShare(donnees))) {
+    try { await navigator.share(donnees); return "partage"; }
+    catch (e) { if (e?.name === "AbortError") return "annule"; }
+  }
+  await copie;
+  window.open("https://claude.ai/new", "_blank");
+  return "copie";
+}

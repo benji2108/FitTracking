@@ -18,7 +18,7 @@ import { construireContexte, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES
 import { lireExport, fusionner, resumeSante } from "./sante-import.js";
 import { releverBoite, DEPOT_SANTE } from "./boite-sante.js";
 import { profilDe } from "./analyse-mouvement.js";
-import { repondreTony, MODELE_TONY } from "./coach.js";
+import { repondreTony, MODELE_TONY, textePourClaude, versClaude } from "./coach.js";
 
 // « autre » : une séance hors rotation (cardio, rattrapage…).
 const TYPES = ["push", "pull", "legs", "autre"];
@@ -4807,7 +4807,7 @@ function majTony(enBas = false) {
   const v = visageTony(tonyEtat.doc?.humeur), ecrit = messagesTony(tonyEtat, tonyEnvois).some((m) => m.suivi === "ecrit");
   if ($("#t-visage").dataset.image !== v.image) { $("#t-visage").dataset.image = v.image; $("#t-visage").src = v.image; $("#t-visage").alt = `Tony, ${v.libelle}`; }
   el.classList.toggle("ecrit", ecrit);
-  $("#t-etat").textContent = ecrit ? "lit tes données et te répond…" : tonyPanne ? `hors ligne : ${tonyPanne}` : !cleClaude() ? "clé API à ajouter dans Réglages" : v.raison || "ton coach";
+  $("#t-etat").textContent = ecrit ? "lit tes données et te répond…" : tonyPanne ? `hors ligne : ${tonyPanne}` : !cleClaude() ? "répond dans l'app Claude (sans clé API)" : v.raison || "ton coach";
   $("#t-nouvelle").textContent = tonyConfirme ? "Tout effacer ?" : "Nouvelle";
   $("#t-nouvelle").hidden = !messagesTony(tonyEtat, tonyEnvois).length;
   const fil = $("#t-fil"), h = filTony(), bas = enBas || fil.scrollHeight - fil.scrollTop - fil.clientHeight < 80;
@@ -4830,13 +4830,27 @@ function tailleTony() {
 }
 window.visualViewport?.addEventListener("resize", tailleTony);
 window.visualViewport?.addEventListener("scroll", tailleTony);
+// « Demander dans Claude » : la question, les consignes de Tony et tes données partent dans l'app Claude (ton
+// abonnement), sans clé API. Sans clé, c'est aussi ce que font l'envoi et les questions toutes prêtes.
+const QUESTION_PAR_DEFAUT = "Fais-moi le point : comment je vais, et que dois-je faire aujourd'hui ?";
+function demanderDansClaude(question) {
+  const q = String(question ?? "").trim() || QUESTION_PAR_DEFAUT;
+  const texte = textePourClaude({ contexte: contexteDeTony(), seance: seanceDeTony(), fil: docTony().fil, question: q });
+  versClaude(texte).then((r) => {
+    if (r === "annule") return;
+    toast(r === "copie" ? "Copié : colle-le dans la conversation Claude qui s'ouvre" : "Envoyé. Si Claude n'affiche pas le texte : il est aussi copié, colle-le");
+    if ($("#t-texte").value.trim() === String(question ?? "").trim()) { $("#t-texte").value = ""; ecrire("carnet:tony-brouillon", ""); }
+  });
+}
 function envoyerSaisieTony() {
   const c = $("#t-texte");
+  if (!cleClaude()) { demanderDansClaude(c.value); return; }
   if (direATony(c.value)) { c.value = ""; ecrire("carnet:tony-brouillon", ""); }
 }
 function clicTony(t) {
   if (!t) return;
-  if (t.dataset.tonyIdee) direATony(t.dataset.tonyIdee);
+  if (t.dataset.tonyIdee) { if (cleClaude()) direATony(t.dataset.tonyIdee); else demanderDansClaude(t.dataset.tonyIdee); }
+  else if (t.hasAttribute("data-tony-claude")) demanderDansClaude($("#t-texte").value);
   else if (t.hasAttribute("data-tony-renvoyer")) direATony(erreurTony(tonyEtat, tonyEnvois)?.texte);
   else if (t.hasAttribute("data-tony-envoyer")) envoyerSaisieTony();
   else if (t.hasAttribute("data-tony-nouvelle")) {
