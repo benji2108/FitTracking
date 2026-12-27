@@ -14,7 +14,7 @@ import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.
 import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
 import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
-import { construireContexte, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
+import { construireContexte, rotationValide, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
 import { lireExport, fusionner, resumeSante } from "./sante-import.js";
 import { releverBoite, lireProgrammeEnvoye, fermerTickets, DEPOT_SANTE } from "./boite-sante.js";
 import { deposerQuestion, attendreReponse } from "./tony-boite.js";
@@ -58,7 +58,7 @@ const reglages = () => ({ halteresMax: null, poidsCorps: null, ...lire("carnet:r
 // Le contexte que poussait le PC de Bruce, construit sur place à chaque lecture.
 function contexteLocal() {
   return construireContexte({ programme: lireProgramme(), perso: lire("carnet:exos-perso", {}),
-    sante: resumeSante(lire("carnet:sante-brut", null), aujourdhui(), reglages()) });
+    sante: resumeSante(lire("carnet:sante-brut", null), aujourdhui(), reglages()), rotation: reglages().rotation });
 }
 // Les fonctions de la base de Bruce, rendues sur le téléphone : lire rend le contexte local, écrire n'a rien à faire
 // (la séance est déjà dans le localStorage). Montre, photos et vidéos n'existent pas ici : rien.
@@ -2024,6 +2024,7 @@ async function recevoirProgramme(cle) {
     if (confirm(`Nouveau programme reçu du Mac (${SEANCES.map((t) => `${t} ${p[t].length}`).join(", ")} : ${n} exercices).\n\nRemplacer ton programme actuel ? (L'ancien est gardé, et tes séances notées ne bougent pas.)`)) {
       ecrire("carnet:programme-avant", lireProgramme());
       ecrire("carnet:exos-perso", { ...lire("carnet:exos-perso", {}), ...(envoi.perso || {}) });
+      if (envoi.rotation) ecrire("carnet:reglages", { ...lire("carnet:reglages", {}), rotation: rotationValide(envoi.rotation) });
       for (const [nom, m] of Object.entries(envoi.mesures || {})) if (["charge", "reps", "duree"].includes(m)) ecrire(`carnet:mesure:${nom}`, m);
       progEcrit(p); await charger(); dessiner(); toast("Programme mis à jour");
     }
@@ -4716,7 +4717,7 @@ function contexteDeTony() {
   const pc = poidsCorps(), pes = pesees().at(-1);
   L.push(pes ? `Poids : ${virgule(pes[1])} kg (pesée du ${jj(pes[0])}).` : `Poids : pas de pesée notée${reglages().poidsCorps ? ` (environ ${reglages().poidsCorps} kg selon les réglages)` : ""}.`);
   const prog = lireProgramme();
-  L.push("", `Programme (rotation Push → Pull → Legs ; séance du jour selon la rotation : ${prochaine()}) :`);
+  L.push("", `Programme (rotation ${texteRotation(rotationValide(reglages().rotation))} ; séance du jour selon la rotation : ${prochaine()}) :`);
   for (const t of SEANCES) L.push(`- ${t} : ${prog[t].map((e) => `${e.nom} ${e.series}×${e.reps}${e.repsMax ? `–${e.repsMax}` : ""}${e.charge != null ? ` (départ ${virgule(e.charge)} kg)` : ""}${e.ss ? ` (superset avec ${e.ss})` : ""}`).join(" ; ")}`);
   const passees = toutesSeances().filter((x) => x.jour < jour && x.exos?.some((e) => e.series?.length)).slice(0, 12);
   L.push("", passees.length ? "Séances récentes (la plus récente d'abord ; charge×répétitions, @réserve) :" : "Aucune séance passée notée pour l'instant.");
@@ -4941,6 +4942,8 @@ function htmlProgramme() {
   }
   return h;
 }
+const ROTATIONS = [["push", "pull", "legs"], ["push", "pull", "legs", "repos"], ["pull", "push", "legs"], ["pull", "push", "legs", "repos"]];
+const texteRotation = (r) => r.map((x) => (x === "repos" ? "repos" : x[0].toUpperCase() + x.slice(1))).join(" → ");
 function dessinerReglages() {
   const R = reglages(), cleT = cleClaude(), cleG = cleGithub();
   const h = `<div class="reg-tete"><b>Réglages</b><button class="lien" data-reg-fermer>Fermer</button></div>
@@ -4954,6 +4957,9 @@ function dessinerReglages() {
     <div class="sous">Chaque matin, le raccourci « FitTracking Santé » dépose tes mesures dans ton dépôt GitHub privé <b>${esc(DEPOT_SANTE)}</b> ; l'appli les relève toute seule à l'ouverture. Colle ici la même clé GitHub que dans le raccourci (github.com › Settings › Developer settings › Fine-grained tokens, accès à ce seul dépôt, « Issues » et « Contents » en Read and write). Sans clé API Claude, Tony passe par ce dépôt et répond depuis ton Mac (tony-mac).</div>
     <div class="ligne2"><input id="reg-gh" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${cleG ? "clé enregistrée (••••" + esc(cleG.slice(-4)) + ")" : "github_pat_…"}"><button data-reg-gh>${cleG ? "Remplacer" : "Enregistrer"}</button></div>
     ${cleG ? `<button class="lien petit" data-reg-gh-retire>Retirer la clé GitHub</button>` : ""}
+    <h3>Rotation</h3>
+    <div class="sous">L'ordre des séances. Avec « repos », le jour d'après Legs est un jour de repos (sauté si tu as déjà pris un jour sans séance).</div>
+    <div class="motifs">${ROTATIONS.map((r) => `<button data-reg-rotation="${r.join(",")}" class="${r.join(",") === rotationValide(R.rotation).join(",") ? "choisi" : ""}">${texteRotation(r)}</button>`).join("")}</div>
     <h3>Repères</h3>
     <div class="reg-champs">
       <label>Poids de corps (sans pesée) <input id="reg-poids" inputmode="decimal" value="${esc(R.poidsCorps ?? "")}" placeholder="kg"></label>
@@ -5022,6 +5028,7 @@ $("#reglages").addEventListener("click", (ev) => {
     ecrire("carnet:cle-claude", v); toast("Clé enregistrée : Tony peut répondre");
     tonyEnvois = tonyEnvois.map((m) => { const { refus, ...r } = m; return r; }); ecrire("carnet:tony-envois", tonyEnvois);
   }
+  else if (t.dataset.regRotation) { ecrire("carnet:reglages", { ...lire("carnet:reglages", {}), rotation: rotationValide(t.dataset.regRotation.split(",")) }); toast(`Rotation : ${texteRotation(rotationValide(t.dataset.regRotation.split(",")))}`); }
   else if (t.hasAttribute("data-reg-gh")) {
     const v = $("#reg-gh").value.trim();
     if (!/^(github_pat_|ghp_)\w{20,}$/.test(v)) { toast("Ce n'est pas une clé GitHub (elle commence par github_pat_)"); return; }

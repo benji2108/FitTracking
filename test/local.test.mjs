@@ -213,3 +213,17 @@ test("appli : charge de départ et fourchette du programme, proposées tant que 
   assert.deepEqual(b.json(`lignesDe("Cardio").L.map((l) => l.r)`), [600]);
   assert.match(b.json("contexteDeTony()"), /Développé couché guidé 4×8–12 \(départ 65 kg\)/);
 });
+
+test("appli : la rotation choisie (Pull → Push → Legs → repos) mène la séance du jour, repos sauté après un jour off", async () => {
+  const s = (j, type) => ({ [`carnet:seance:${j}`]: { doc: { jour: j, type, exos: [{ nom: "Leg curl", series: [{ c: 60, r: 10, t: "18:00" }] }], note: "" }, sale: false } });
+  const rot = { "carnet:reglages": { rotation: ["pull", "push", "legs", "repos"] } };
+  let b = await chargerCarnet({ local: true, stockage: rot }); await b.attendre();
+  assert.equal(b.json("prochaine()"), "pull");
+  b = await chargerCarnet({ local: true, stockage: { ...rot, ...s("2026-11-08", "legs") } }); await b.attendre();
+  assert.equal(b.json("prochaine()"), "repos");
+  b = await chargerCarnet({ local: true, stockage: { ...rot, ...s("2026-11-07", "legs") } }); await b.attendre();
+  assert.equal(b.json("prochaine()"), "pull");
+  b = await chargerCarnet({ local: true, stockage: { ...rot, ...s("2026-11-08", "pull") } }); await b.attendre();
+  assert.equal(b.json("prochaine()"), "push");
+  assert.match(b.json("contexteDeTony()"), /rotation Pull → Push → Legs → repos/);
+});

@@ -143,7 +143,15 @@ export function exerciceDe(nom, perso = {}) {
  * @param perso      { nom: { groupe, secondaires, seance } } : exercices ajoutés à la main
  * @param sante      résultat de resumeSante (sante-import.js), ou null
  */
-export function construireContexte({ programme, perso = {}, sante = null } = {}) {
+/** La rotation choisie dans Réglages : les trois séances, dans un ordre, puis éventuellement « repos ». */
+export function rotationValide(r) {
+  if (!Array.isArray(r)) return [...SEANCES];
+  const s = r.filter((x) => SEANCES.includes(x));
+  if (s.length !== 3 || new Set(s).size !== 3) return [...SEANCES];
+  return r[3] === "repos" ? [...s, "repos"] : s;
+}
+
+export function construireContexte({ programme, perso = {}, sante = null, rotation = null } = {}) {
   const prog = programmeValide(programme);
   const exercices = new Map();
   for (const x of CATALOGUE) exercices.set(x.nom, { ...x, schema: { ...x.schema } });
@@ -162,7 +170,7 @@ export function construireContexte({ programme, perso = {}, sante = null } = {})
     exercices: [...exercices.values()],
     supersets,
     schema: { series: 3, reps: 10 },
-    rotation: [...SEANCES],
+    rotation: rotationValide(rotation),
     demi_vie: { ...DEMI_VIE },
   };
   if (sante) Object.assign(ctx, sante);   // jours, sante, pesees (sante-import.js)
