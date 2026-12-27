@@ -16,6 +16,7 @@ import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
 import { construireContexte, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
 import { lireExport, fusionner, resumeSante } from "./sante-import.js";
+import { releverBoite, DEPOT_SANTE } from "./boite-sante.js";
 import { profilDe } from "./analyse-mouvement.js";
 import { repondreTony, MODELE_TONY } from "./coach.js";
 
@@ -1987,7 +1988,8 @@ let collerSante = false;
 function carteImport(S) {
   const maj = S?.maj ? new Date(S.maj) : null;
   return `<div class="carte"><b>Bracelet Garmin</b> <span class="sous">${S ? `données jusqu'au ${jj(S.montre)}${maj ? ` · importées ${quand(jourDeTs(maj.getTime()))} à ${maj.toTimeString().slice(0, 5)}` : ""}` : "rien d'importé pour l'instant"}</span>
-    <div class="sous" style="margin-top:6px">Lance le raccourci « FitTracking Santé » (il copie sommeil, FC au repos, VFC, pas et poids depuis Santé), puis :</div>
+    <div class="sous" style="margin-top:6px">${cleGithub() ? `Automatique : le raccourci du matin dépose tes mesures, l'appli les relève à l'ouverture.${boiteErreur ? ` <b>Dernier essai : ${esc(boiteErreur)}.</b>` : ""}` : "Pour que ça arrive tout seul : Réglages › Santé automatique. Sinon, lance le raccourci, puis :"}</div>
+    ${cleGithub() ? `<div class="ligne2"><button data-sante-relever>Relever maintenant</button></div>` : ""}
     <div class="ligne2"><button data-sante-importer>Importer depuis le presse-papiers</button></div>
     ${collerSante ? `<textarea id="sante-colle" placeholder="Colle ici le texte copié par le raccourci"></textarea><div class="ligne2"><button data-sante-colle>Importer ce texte</button></div>` : ""}
     <details class="pause"><summary>Comment installer le raccourci</summary>${AIDE_RACCOURCI}</details></div>`;
@@ -2007,6 +2009,21 @@ async function importerSante(texte) {
   collerSante = false;
   toast(`Santé importée : ${n} jour${n > 1 ? "s" : ""}, ${r.lignes} mesures`);
   await charger();
+}
+
+// La relève automatique (boite-sante.js) : à l'ouverture et au retour à l'écran, au plus une fois toutes les 10 min.
+let boiteVue = 0, boiteEnCours = false, boiteErreur = "";
+async function releverSante(bavard = false) {
+  const cle = cleGithub();
+  if (!cle || boiteEnCours || !navigator.onLine || (!bavard && Date.now() - boiteVue < 10 * 60e3)) return;
+  boiteEnCours = true; boiteVue = Date.now();
+  try {
+    const r = await releverBoite({ cle, brut: lire("carnet:sante-brut", null) });
+    boiteErreur = "";
+    if (r.jours) { ecrire("carnet:sante-brut", r.brut); toast(`Santé mise à jour : ${r.jours} jour${r.jours > 1 ? "s" : ""}, ${r.lignes} mesures`); await charger(); dessiner(); }
+    else if (bavard) toast(r.tickets ? `Boîte relevée, mais rien de lisible (${r.ignorees} ligne${r.ignorees > 1 ? "s" : ""} ignorée${r.ignorees > 1 ? "s" : ""})` : "Boîte santé vide : le raccourci n'a encore rien envoyé");
+  } catch (e) { boiteErreur = e?.message || "réseau"; if (bavard) toast("Santé automatique : " + boiteErreur); }
+  finally { boiteEnCours = false; }
 }
 
 function sante() {
@@ -2315,6 +2332,8 @@ document.addEventListener("click", (ev) => {
     conseilOuvert = !conseilOuvert;
   } else if (t.dataset.onglet) {
     allerOnglet(t.dataset.onglet);
+  } else if (t.hasAttribute("data-sante-relever")) {
+    releverSante(true); return;
   } else if (t.hasAttribute("data-sante-importer")) {
     importerSante(); return;
   } else if (t.hasAttribute("data-sante-colle")) {
@@ -4651,6 +4670,8 @@ let tonyPasse = false, tonyRelancer = false, tonyMinuteur = 0, tonyPanne = "", t
 const tonyVuA = {};
 const TONY_IDEES = ["Je fais quoi aujourd'hui ?", "Je monte les charges ?", "Peu d'énergie : j'allège ?"];
 const cleClaude = () => lire("carnet:cle-claude", "") || "";
+const cleGithub = () => lire("carnet:cle-github", "") || "";
+const CLES_SECRETES = ["carnet:cle-claude", "carnet:cle-github"];   // jamais exportées, gardées par un import
 // Le jour de Tony : il change à 4 h, pas à minuit (une séance tardive reste dans le fil de sa journée).
 const jourTony = () => jourDeTs(Date.now() - 4 * 36e5);
 const heureCourte = () => new Date().toTimeString().slice(0, 5);
@@ -4872,7 +4893,7 @@ function htmlProgramme() {
   return h;
 }
 function dessinerReglages() {
-  const R = reglages(), cleT = cleClaude();
+  const R = reglages(), cleT = cleClaude(), cleG = cleGithub();
   const h = `<div class="reg-tete"><b>Réglages</b><button class="lien" data-reg-fermer>Fermer</button></div>
     <h3>Programme</h3><div class="sous">Rotation Push → Pull → Legs. Séries × répétitions visées : la charge suit d'elle-même (réserve notée à chaque série).</div>
     ${htmlProgramme()}
@@ -4880,6 +4901,10 @@ function dessinerReglages() {
     <div class="sous">Tony répond par l'API Claude (${esc(MODELE_TONY)}), avec ta clé à toi : crée-la sur <b>console.anthropic.com</b> › API Keys (payant à l'usage, quelques centimes par échange). Elle reste sur ce téléphone et n'est envoyée qu'à Anthropic, avec tes séances et tes données de santé pour que Tony te réponde.</div>
     <div class="ligne2"><input id="reg-cle" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${cleT ? "clé enregistrée (••••" + esc(cleT.slice(-4)) + ")" : "sk-ant-…"}"><button data-reg-cle>${cleT ? "Remplacer" : "Enregistrer"}</button></div>
     ${cleT ? `<button class="lien petit" data-reg-cle-retire>Retirer la clé</button>` : ""}
+    <h3>Santé automatique</h3>
+    <div class="sous">Chaque matin, le raccourci « FitTracking Santé » dépose tes mesures dans ton dépôt GitHub privé <b>${esc(DEPOT_SANTE)}</b> ; l'appli les relève toute seule à l'ouverture. Colle ici la même clé GitHub que dans le raccourci (github.com › Settings › Developer settings › Fine-grained tokens, accès à ce seul dépôt, « Issues : Read and write »).</div>
+    <div class="ligne2"><input id="reg-gh" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${cleG ? "clé enregistrée (••••" + esc(cleG.slice(-4)) + ")" : "github_pat_…"}"><button data-reg-gh>${cleG ? "Remplacer" : "Enregistrer"}</button></div>
+    ${cleG ? `<button class="lien petit" data-reg-gh-retire>Retirer la clé GitHub</button>` : ""}
     <h3>Repères</h3>
     <div class="reg-champs">
       <label>Poids de corps (sans pesée) <input id="reg-poids" inputmode="decimal" value="${esc(R.poidsCorps ?? "")}" placeholder="kg"></label>
@@ -4899,7 +4924,7 @@ function dessinerReglages() {
 }
 function exporter() {
   const cles = {};
-  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("carnet:") && k !== "carnet:cle-claude") cles[k] = localStorage.getItem(k); }
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith("carnet:") && !CLES_SECRETES.includes(k)) cles[k] = localStorage.getItem(k); }
   const texte = JSON.stringify({ format: "fittracking-1", date: new Date().toISOString(), cles });
   const nom = `fittracking-${jour}.json`, f = new File([texte], nom, { type: "application/json" });
   if (navigator.canShare?.({ files: [f] })) { navigator.share({ files: [f], title: nom }).catch(() => {}); return; }
@@ -4948,6 +4973,12 @@ $("#reglages").addEventListener("click", (ev) => {
     ecrire("carnet:cle-claude", v); toast("Clé enregistrée : Tony peut répondre");
     tonyEnvois = tonyEnvois.map((m) => { const { refus, ...r } = m; return r; }); ecrire("carnet:tony-envois", tonyEnvois);
   }
+  else if (t.hasAttribute("data-reg-gh")) {
+    const v = $("#reg-gh").value.trim();
+    if (!/^(github_pat_|ghp_)\w{20,}$/.test(v)) { toast("Ce n'est pas une clé GitHub (elle commence par github_pat_)"); return; }
+    ecrire("carnet:cle-github", v); boiteVue = 0; toast("Clé GitHub enregistrée : je relève la boîte santé…"); releverSante(true);
+  }
+  else if (t.hasAttribute("data-reg-gh-retire")) { localStorage.removeItem("carnet:cle-github"); toast("Clé GitHub retirée de ce téléphone"); }
   else if (t.hasAttribute("data-reg-cle-retire")) { localStorage.removeItem("carnet:cle-claude"); toast("Clé retirée de ce téléphone"); }
   else if (t.hasAttribute("data-reg-reperes")) {
     const n = (id) => { const v = parseFloat(($(id).value || "").replace(",", ".")); return Number.isFinite(v) && v > 0 ? v : null; };
@@ -4960,8 +4991,8 @@ $("#reglages").addEventListener("click", (ev) => {
   else if (t.hasAttribute("data-reg-export")) { exporter(); return; }
   else if (t.hasAttribute("data-reg-import")) {
     if (!regImport) { $("#fichier-sauvegarde").click(); return; }
-    for (const k of Object.keys(localStorage)) if (k.startsWith("carnet:") && k !== "carnet:cle-claude") localStorage.removeItem(k);
-    for (const [k, v] of Object.entries(regImport.cles)) if (k.startsWith("carnet:")) localStorage.setItem(k, v);
+    for (const k of Object.keys(localStorage)) if (k.startsWith("carnet:") && !CLES_SECRETES.includes(k)) localStorage.removeItem(k);
+    for (const [k, v] of Object.entries(regImport.cles)) if (k.startsWith("carnet:") && !CLES_SECRETES.includes(k)) localStorage.setItem(k, v);
     location.reload(); return;
   }
   else if (t.hasAttribute("data-reg-efface")) {
@@ -4993,10 +5024,11 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) {
   // suivrait partirait sur la veille (séance, rotation, plan de la montre). On recharge sur le nouveau jour.
   if (aujourdhui() !== jour) { location.reload(); return; }
   pontVisibleA = Date.now();
-  charger(true); relireMontre(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
+  charger(true); relireMontre(); releverSante(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
   if (pont) { pont.etat().then(lireNotifsPont).catch((e) => console.warn("état du pont non lu", e?.message));
     recevoirPont().then(etatPontOuverture); } } });
 if (minu) garder(); else programmerFinPont();
+releverSante();
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js");
   navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.montre) depuisMontre(e.data.montre); if (e.data?.montre || e.data?.journal) relireMontre(); });

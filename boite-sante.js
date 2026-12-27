@@ -1,0 +1,33 @@
+// La boîte aux lettres santé : le raccourci iOS « FitTracking Santé » (lancé chaque matin par une automatisation)
+// dépose les mesures de Santé dans un ticket (issue) d'un dépôt GitHub privé ; l'appli relève les tickets ouverts à
+// l'ouverture, importe leur texte (même format que le presse-papiers, sante-import.js) et ferme chaque ticket lu.
+// La clé GitHub (jeton à grain fin, limité à ce dépôt, « Issues : lecture et écriture ») reste sur le téléphone.
+import { lireExport, fusionner } from "./sante-import.js";
+
+export const DEPOT_SANTE = "benji2108/fittracking-sante";
+const API = "https://api.github.com/repos/";
+
+/**
+ * Relève la boîte : lit les tickets ouverts, du plus ancien au plus récent, fusionne leurs mesures dans `brut`.
+ * @param {{ cle: string, brut: object|null, depot?: string, fetch?: Function }} o
+ * @returns {Promise<{ brut: object|null, tickets: number, jours: number, lignes: number, ignorees: number }>}
+ *   `brut` inchangé si rien n'est arrivé. Lève une Error (message en français) si GitHub refuse.
+ */
+export async function releverBoite({ cle, brut, depot = DEPOT_SANTE, fetch: f = globalThis.fetch }) {
+  const tetes = { Authorization: `Bearer ${cle}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+  const rep = await f(`${API}${depot}/issues?state=open&sort=created&direction=asc&per_page=50`, { headers: tetes, cache: "no-store" });
+  if (rep.status === 401) throw new Error("clé GitHub refusée (expirée ou mal copiée)");
+  if (rep.status === 403 || rep.status === 404) throw new Error("la clé GitHub n'a pas accès au dépôt " + depot);
+  if (!rep.ok) throw new Error(`GitHub répond ${rep.status}`);
+  const tickets = (await rep.json()).filter((t) => !t.pull_request);
+  let jours = new Set(), lignes = 0, ignorees = 0, lus = 0;
+  for (const t of tickets) {
+    const r = lireExport(t.body || "");
+    lignes += r.lignes; ignorees += r.ignorees;
+    if (Object.keys(r.jours).length) { brut = fusionner(brut, r); for (const j of Object.keys(r.jours)) jours.add(j); }
+    lus++;
+    // Fermé une fois lu (même vide : un ticket illisible ne doit pas revenir à chaque ouverture).
+    try { await f(`${API}${depot}/issues/${t.number}`, { method: "PATCH", headers: { ...tetes, "Content-Type": "application/json" }, body: JSON.stringify({ state: "closed" }) }); } catch {}
+  }
+  return { brut, tickets: lus, jours: jours.size, lignes, ignorees };
+}

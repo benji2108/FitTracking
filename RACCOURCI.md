@@ -1,5 +1,26 @@
 # Raccourci iOS « FitTracking Santé »
 
+## Version automatique (conseillée)
+
+Le raccourci tout prêt (`FitTracking Santé.shortcut`, signé, fabriqué sur le Mac) lit dans Santé les pas, la FC au
+repos, le sommeil et le poids des 7 derniers jours, puis les dépose dans un ticket du dépôt GitHub **privé**
+`benji2108/fittracking-sante`. À l'ouverture, FitTracking relève les tickets ouverts, importe et ferme chaque ticket
+lu (`boite-sante.js`).
+
+1. **Clé GitHub** : github.com › Settings › Developer settings › Personal access tokens › **Fine-grained tokens** ›
+   Generate : *Repository access* › Only select repositories › `fittracking-sante` ; *Permissions* › **Issues : Read
+   and write** ; expiration la plus longue proposée. Copie la clé (`github_pat_…`).
+2. **Raccourci** : AirDrop du fichier vers l'iPhone › Ajouter le raccourci › colle la clé quand il la demande.
+   Lance-le une fois à la main : iOS demande l'accès à Santé (autorise tout) et à api.github.com (Toujours autoriser).
+3. **Appli** : FitTracking › ⚙ Réglages › **Santé automatique** › colle la même clé › Enregistrer.
+4. **Automatisation** : Raccourcis › Automatisation › **+** › Heure de la journée › 8 h, Quotidien › **Exécuter
+   immédiatement** › choisis « FitTracking Santé ».
+
+Une mesure absente (pas de poids, par exemple) ne bloque rien. Si une recherche Santé apparaît vide dans le
+raccourci, touche le type et choisis la bonne mesure dans la liste.
+
+## Version presse-papiers (à la main)
+
 Une web-app ne peut lire ni Garmin Connect ni l'app Santé. Le chemin est donc :
 
 **Garmin Cirqa → Garmin Connect → Santé (Apple) → raccourci → presse-papiers → FitTracking**
