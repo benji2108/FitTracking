@@ -1,6 +1,7 @@
 // L'onglet Photos : des photos de progression prises toujours de la même façon (4 poses guidées, ombre de la première
 // photo pour se replacer, contrôle de la lumière par rapport à la première), un comparateur avant / après, et l'avis de
-// Tony. Les photos restent dans le téléphone (IndexedDB « carnet-photos ») ; elles ne partent que si on demande l'avis
+// Tony. Les photos restent dans le téléphone (IndexedDB « carnet-photos-progres » : « carnet-photos » est déjà la file
+// d'envoi des photos de l'appli de Bruce, avec une autre structure) ; elles ne partent que si on demande l'avis
 // de Tony, réduites, et le ticket qui les porte est supprimé du dépôt par le Mac une fois lu.
 
 export const POSES = [
@@ -38,7 +39,7 @@ export const CONSEILS = [
 // ───────────────────────── stockage (IndexedDB) : { id: "AAAA-MM-JJ:pose", jour, pose, blob, lum, rb, t }
 let db = null;
 const ouvrirDB = () => db ? Promise.resolve(db) : new Promise((ok, ko) => {
-  const r = indexedDB.open("carnet-photos", 1);
+  const r = indexedDB.open("carnet-photos-progres", 1);
   r.onupgradeneeded = () => r.result.createObjectStore("photos", { keyPath: "id" });
   r.onsuccess = () => ok((db = r.result)); r.onerror = () => ko(r.error);
 });
@@ -224,7 +225,8 @@ function ouvrirSeance({ jour, toast }) {
     }, "image/jpeg", 0.85);
   }
   async function garderPrise() {
-    await garder({ id: `${jour}:${POSES[i].id}`, jour, pose: POSES[i].id, blob: prise.blob, lum: prise.lum, rb: prise.rb, t: Date.now() });
+    try { await garder({ id: `${jour}:${POSES[i].id}`, jour, pose: POSES[i].id, blob: prise.blob, lum: prise.lum, rb: prise.rb, t: Date.now() }); }
+    catch (err) { $(".pc-lumiere").textContent = `Photo pas enregistrée : ${err?.message || err}`; $(".pc-lumiere").className = "pc-lumiere ko"; return; }
     URL.revokeObjectURL($(".pc-prise").src);
     await recharger();
     if (++i < POSES.length) etape(); else { quitter(); toast("Séance photo enregistrée"); }
@@ -277,8 +279,11 @@ function ouvrirImport({ jour, toast }) {
     <div class="sous">Choisis une image par pose (celles que tu n'as pas, laisse-les vides).</div>
     <div class="pi-liste">${POSES.map((p) => `<label class="pi-ligne">${mannequin(p.id)}<span><b>${p.nom}</b><small data-pi-etat="${p.id}">pas d'image</small></span>
       <input type="file" accept="image/*" data-pi-pose="${p.id}" hidden><span class="pi-btn">Choisir</span></label>`).join("")}</div>
+    <div class="pi-statut" role="status"></div>
     <div class="film-bas"><button type="button" class="film-go" data-pi="garder">Enregistrer</button></div>`;
   dlg.showModal();
+  // Les messages s'écrivent dans la fenêtre : le toast de l'appli resterait caché derrière elle.
+  const dire = (t) => { corps.querySelector(".pi-statut").textContent = t; };
   const $ = (s) => corps.querySelector(s);
   const change = (e) => {
     const pose = e.target.dataset.piPose; if (!pose) return;
@@ -290,14 +295,14 @@ function ouvrirImport({ jour, toast }) {
     if (a === "fermer") quitter();
     else if (a === "garder") {
       const j = $(".pi-date input").value;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(j) || j > jour) { toast("Choisis une date valide (pas dans le futur)"); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(j) || j > jour) { dire("Choisis une date valide (pas dans le futur)."); return; }
       const poses = Object.keys(choix);
-      if (!poses.length) { toast("Choisis au moins une image"); return; }
+      if (!poses.length) { dire("Choisis au moins une image (touche « Choisir » à côté d'une pose)."); return; }
       e.target.disabled = true; e.target.textContent = "Enregistrement…";
       try {
         for (const pose of poses) { const x = await versJpeg(choix[pose]); await garder({ id: `${j}:${pose}`, jour: j, pose, ...x, t: Date.now(), importee: true }); }
         await recharger(); quitter(); toast(`${poses.length} photo${poses.length > 1 ? "s" : ""} ajoutée${poses.length > 1 ? "s" : ""} au ${j.split("-").reverse().join("/")}`);
-      } catch { e.target.disabled = false; e.target.textContent = "Enregistrer"; toast("Image illisible : essaie une autre photo"); }
+      } catch (err) { e.target.disabled = false; e.target.textContent = "Enregistrer"; dire(`Pas enregistré : ${err?.message || err}. Essaie une autre photo.`); }
     }
   };
   function quitter() { corps.removeEventListener("change", change); corps.removeEventListener("click", clic); dlg.removeEventListener("cancel", annuler); if (dlg.open) dlg.close(); corps.innerHTML = ""; rafraichir(); }
