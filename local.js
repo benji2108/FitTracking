@@ -122,7 +122,10 @@ export function programmeValide(p) {
     out[s] = l.filter((x) => x && typeof x.nom === "string" && x.nom.trim()).map((x) => ({
       nom: x.nom.trim(),
       series: Math.max(1, Math.min(10, Math.round(Number(x.series) || 3))),
-      reps: Math.max(1, Math.min(100, Math.round(Number(x.reps) || 10))),
+      reps: Math.max(1, Math.min(900, Math.round(Number(x.reps) || 10))),
+      // Haut de la fourchette (« 8–12 ») et charge de départ (kg, tant que l'exercice n'a aucune séance notée).
+      ...(Number(x.repsMax) > Number(x.reps) ? { repsMax: Math.min(900, Math.round(Number(x.repsMax))) } : {}),
+      ...(Number.isFinite(Number(x.charge)) && x.charge !== null && x.charge !== "" && Number(x.charge) >= 0 ? { charge: Math.round(Number(x.charge) * 4) / 4 } : {}),
       ...(x.ss ? { ss: String(x.ss) } : {}),
     }));
   }
@@ -150,7 +153,7 @@ export function construireContexte({ programme, perso = {}, sante = null } = {})
   const supersets = {};
   for (const s of SEANCES) for (const e of prog[s]) {
     const x = exercices.get(e.nom) || { nom: e.nom, groupe: "", secondaires: [], alias: "" };
-    exercices.set(e.nom, { ...x, seance: s, schema: { series: e.series, reps: e.reps } });
+    exercices.set(e.nom, { ...x, seance: s, schema: { series: e.series, reps: e.reps, ...(e.repsMax ? { repsMax: e.repsMax } : {}), ...(e.charge != null ? { charge: e.charge } : {}) } });
     if (e.ss && prog[s].some((y) => y.nom === e.ss)) { supersets[e.nom] = e.ss; supersets[e.ss] = e.nom; }
   }
   const ctx = {

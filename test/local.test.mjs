@@ -200,3 +200,16 @@ test("appli : une séance ancienne n'est jamais retirée, même la mémoire plei
   b.evaluer(`validerSerie("Développé couché barre")`);
   assert.ok("carnet:seance:2026-01-02" in b.stockage());
 });
+
+test("appli : charge de départ et fourchette du programme, proposées tant que l'exercice n'a pas d'historique", async () => {
+  const b = await chargerCarnet({ local: true });
+  await b.attendre();
+  b.evaluer(`progEcrit({ ...lireProgramme(), push: [{ nom: "Développé couché guidé", series: 4, reps: 8, repsMax: 12, charge: 65 }, { nom: "Cardio", series: 1, reps: 600 }] });
+    ecrire("carnet:mesure:Cardio", "duree"); fermerReglages();`);
+  await b.attendre();
+  assert.deepEqual(b.json(`schemaDe("Développé couché guidé")`), { series: 4, reps: 8, repsMax: 12, charge: 65 });
+  assert.deepEqual(b.json(`lignesDe("Développé couché guidé").L.map((l) => [l.c, l.r])`), [[65, 8], [65, 8], [65, 8], [65, 8]]);
+  assert.match(b.json(`lignesDe("Développé couché guidé").ci.texte`), /départ : 65 kg pour 8–12/);
+  assert.deepEqual(b.json(`lignesDe("Cardio").L.map((l) => l.r)`), [600]);
+  assert.match(b.json("contexteDeTony()"), /Développé couché guidé 4×8–12 \(départ 65 kg\)/);
+});

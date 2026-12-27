@@ -31,3 +31,25 @@ export async function releverBoite({ cle, brut, depot = DEPOT_SANTE, fetch: f = 
   }
   return { brut, tickets: lus, jours: jours.size, lignes, ignorees };
 }
+
+/**
+ * Un programme envoyé depuis le Mac (ticket « programme », bloc JSON { programme, perso?, mesures? }) : le plus
+ * récent des tickets ouverts, et les numéros à fermer une fois appliqué (ou refusé).
+ * @returns {Promise<{ envoi: object|null, numeros: number[] }>}
+ */
+export async function lireProgrammeEnvoye({ cle, depot = DEPOT_SANTE, fetch: f = globalThis.fetch }) {
+  const tetes = { Authorization: `Bearer ${cle}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+  const rep = await f(`${API}${depot}/issues?state=open&sort=created&direction=asc&per_page=50`, { headers: tetes, cache: "no-store" });
+  if (!rep.ok) return { envoi: null, numeros: [] };
+  const tickets = (await rep.json()).filter((t) => !t.pull_request && /^programme\b/i.test(t.title || ""));
+  let envoi = null;
+  for (const t of tickets) {
+    const m = String(t.body || "").match(/```json\n([\s\S]*?)\n```/);
+    try { const j = m && JSON.parse(m[1]); if (j && typeof j.programme === "object") envoi = j; } catch {}
+  }
+  return { envoi, numeros: tickets.map((t) => t.number) };
+}
+export async function fermerTickets({ cle, numeros, depot = DEPOT_SANTE, fetch: f = globalThis.fetch }) {
+  const tetes = { Authorization: `Bearer ${cle}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json" };
+  for (const n of numeros) { try { await f(`${API}${depot}/issues/${n}`, { method: "PATCH", headers: tetes, body: JSON.stringify({ state: "closed" }) }); } catch {} }
+}

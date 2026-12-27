@@ -16,7 +16,7 @@ import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
 import { construireContexte, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
 import { lireExport, fusionner, resumeSante } from "./sante-import.js";
-import { releverBoite, DEPOT_SANTE } from "./boite-sante.js";
+import { releverBoite, lireProgrammeEnvoye, fermerTickets, DEPOT_SANTE } from "./boite-sante.js";
 import { deposerQuestion, attendreReponse } from "./tony-boite.js";
 import { profilDe } from "./analyse-mouvement.js";
 import { repondreTony, analyserSerie, MODELE_TONY, textePourClaude, versClaude } from "./coach.js";
@@ -450,8 +450,10 @@ function lignesDe(nom) {
   const sc = schemaDe(nom);
   const n = sc.series;
   // Sans historique, aucune charge proposée (c: null, « ? ») : elle est à choisir avant la première série.
-  const ci = der ? cible(der, nom) : mode === "charge" ? { sens: "premiere", c: null, r: sc.reps, rs: Array(n).fill(sc.reps),
-    texte: `première fois : prends une charge pour ~${sc.reps} répétitions à 2-3 en réserve` } : null;
+  // Une charge de départ donnée dans le programme (sc.charge) est proposée la première fois.
+  const ci = der ? cible(der, nom) : mode === "charge" ? { sens: "premiere", c: sc.charge ?? null, r: sc.reps, rs: Array(n).fill(sc.reps),
+    texte: sc.charge != null ? `départ : ${virgule(sc.charge)} kg pour ${sc.reps}${sc.repsMax ? `–${sc.repsMax}` : ""} répétitions à 2-3 en réserve`
+      : `première fois : prends une charge pour ~${sc.reps} répétitions à 2-3 en réserve` } : null;
   const pas = pasDe(nom);
   // Après la première série faite (sa réserve notée), les suivantes prennent la charge de l'autorégulation.
   const auto = mode === "charge" && faites.length === 1 ? autoregulation(nom, faites[0], ci?.rs?.[0] ?? sc.reps, pas, ci?.sens === "decharge") : null;
@@ -460,7 +462,7 @@ function lignesDe(nom) {
   // d'une série ratée : rater 6 au lieu de 8 ne doit pas faire proposer 6 aux séries suivantes, et la
   // prochaine séance repart de la cible, sans re-réglage. Régler une ligne fait suivre sa charge, pas
   // ses répétitions, qui restent celles de la cible de chaque rang.
-  const dose = schemaFiche(nom)?.reps;
+  const dose = schemaFiche(nom)?.reps ?? (mode === "charge" ? undefined : sc.reps);
   let prec = mode === "duree" ? { c: 0, r: der?.series?.[0]?.[1] || dose || 30 }
     : mode === "reps" ? { c: 0, r: der?.series?.[0]?.[1] || dose || 10 }
     : { c: auto ?? (faites.length ? faites[faites.length - 1].c : (ci?.c ?? der?.series?.[0]?.[0] ?? null)),
@@ -2012,6 +2014,23 @@ async function importerSante(texte) {
   await charger();
 }
 
+// Un programme préparé sur le Mac (ticket « programme ») : appliqué après confirmation, l'ancien gardé dans
+// carnet:programme-avant. Les exercices nouveaux (perso) et leur mesure (durée pour le cardio) viennent avec.
+async function recevoirProgramme(cle) {
+  const { envoi, numeros } = await lireProgrammeEnvoye({ cle });
+  if (!numeros.length) return;
+  if (envoi) {
+    const p = programmeValide(envoi.programme), n = SEANCES.reduce((a, t) => a + p[t].length, 0);
+    if (confirm(`Nouveau programme reçu du Mac (${SEANCES.map((t) => `${t} ${p[t].length}`).join(", ")} : ${n} exercices).\n\nRemplacer ton programme actuel ? (L'ancien est gardé, et tes séances notées ne bougent pas.)`)) {
+      ecrire("carnet:programme-avant", lireProgramme());
+      ecrire("carnet:exos-perso", { ...lire("carnet:exos-perso", {}), ...(envoi.perso || {}) });
+      for (const [nom, m] of Object.entries(envoi.mesures || {})) if (["charge", "reps", "duree"].includes(m)) ecrire(`carnet:mesure:${nom}`, m);
+      progEcrit(p); await charger(); dessiner(); toast("Programme mis à jour");
+    }
+  }
+  await fermerTickets({ cle, numeros });
+}
+
 // La relève automatique (boite-sante.js) : à l'ouverture et au retour à l'écran, au plus une fois toutes les 10 min.
 let boiteVue = 0, boiteEnCours = false, boiteErreur = "";
 async function releverSante(bavard = false) {
@@ -2021,6 +2040,7 @@ async function releverSante(bavard = false) {
   try {
     const r = await releverBoite({ cle, brut: lire("carnet:sante-brut", null) });
     boiteErreur = "";
+    await recevoirProgramme(cle);
     if (r.jours) { ecrire("carnet:sante-brut", r.brut); toast(`Santé mise à jour : ${r.jours} jour${r.jours > 1 ? "s" : ""}, ${r.lignes} mesures`); await charger(); dessiner(); }
     else if (bavard) toast(r.tickets ? `Boîte relevée, mais rien de lisible (${r.ignorees} ligne${r.ignorees > 1 ? "s" : ""} ignorée${r.ignorees > 1 ? "s" : ""})` : "Boîte santé vide : le raccourci n'a encore rien envoyé");
   } catch (e) { boiteErreur = e?.message || "réseau"; if (bavard) toast("Santé automatique : " + boiteErreur); }
@@ -4697,7 +4717,7 @@ function contexteDeTony() {
   L.push(pes ? `Poids : ${virgule(pes[1])} kg (pesée du ${jj(pes[0])}).` : `Poids : pas de pesée notée${reglages().poidsCorps ? ` (environ ${reglages().poidsCorps} kg selon les réglages)` : ""}.`);
   const prog = lireProgramme();
   L.push("", `Programme (rotation Push → Pull → Legs ; séance du jour selon la rotation : ${prochaine()}) :`);
-  for (const t of SEANCES) L.push(`- ${t} : ${prog[t].map((e) => `${e.nom} ${e.series}×${e.reps}${e.ss ? ` (superset avec ${e.ss})` : ""}`).join(" ; ")}`);
+  for (const t of SEANCES) L.push(`- ${t} : ${prog[t].map((e) => `${e.nom} ${e.series}×${e.reps}${e.repsMax ? `–${e.repsMax}` : ""}${e.charge != null ? ` (départ ${virgule(e.charge)} kg)` : ""}${e.ss ? ` (superset avec ${e.ss})` : ""}`).join(" ; ")}`);
   const passees = toutesSeances().filter((x) => x.jour < jour && x.exos?.some((e) => e.series?.length)).slice(0, 12);
   L.push("", passees.length ? "Séances récentes (la plus récente d'abord ; charge×répétitions, @réserve) :" : "Aucune séance passée notée pour l'instant.");
   for (const x of passees) {
@@ -4900,7 +4920,7 @@ const plat = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0
 function htmlProgramme() {
   const prog = lireProgramme(), l = prog[regOnglet];
   let h = `<div class="periode">${SEANCES.map((t) => `<button data-reg-onglet="${t}" class="${t === regOnglet ? "choisi" : ""}">${t} <small>${prog[t].length}</small></button>`).join("")}</div>`;
-  h += l.map((e, i) => `<div class="reg-exo"><div class="reg-nom"><b>${esc(e.nom)}</b><span class="sous">${esc(groupeDe(e.nom) || "muscle ?")}</span></div>
+  h += l.map((e, i) => `<div class="reg-exo"><div class="reg-nom"><b>${esc(e.nom)}</b><span class="sous">${esc(groupeDe(e.nom) || "muscle ?")}${e.repsMax ? ` · ${e.reps}–${e.repsMax} rép.` : ""}${e.charge != null ? ` · départ ${virgule(e.charge)} kg` : ""}</span></div>
     <div class="reg-ctrl"><span class="reg-pm"><button data-reg-pm="series" data-i="${i}" data-d="-1" aria-label="une série de moins">−</button><b>${e.series}</b><small>séries</small><button data-reg-pm="series" data-i="${i}" data-d="1" aria-label="une série de plus">+</button></span>
       <span class="reg-pm"><button data-reg-pm="reps" data-i="${i}" data-d="-1" aria-label="une répétition de moins">−</button><b>${e.reps}</b><small>rép.</small><button data-reg-pm="reps" data-i="${i}" data-d="1" aria-label="une répétition de plus">+</button></span></div>
     <div class="reg-ctrl"><button data-reg-monte="${i}" ${i ? "" : "disabled"} aria-label="monter">↑</button><button data-reg-descend="${i}" ${i < l.length - 1 ? "" : "disabled"} aria-label="descendre">↓</button>
