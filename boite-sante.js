@@ -83,3 +83,23 @@ export async function lirePhotosEnvoyees({ cle, depot = DEPOT_SANTE, fetch: f = 
   }
   return out;
 }
+
+/**
+ * Des séances passées envoyées depuis le Mac (ticket « seance … ») : le corps porte en bloc JSON
+ * { jour, type, exos: [{ nom, series: [{ c, r }] }] }. Rend les séances lisibles avec le numéro de leur ticket.
+ */
+export async function lireSeancesEnvoyees({ cle, depot = DEPOT_SANTE, fetch: f = globalThis.fetch }) {
+  const tetes = { Authorization: `Bearer ${cle}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+  const rep = await f(`${API}${depot}/issues?state=open&sort=created&direction=asc&per_page=50`, { headers: tetes, cache: "no-store" });
+  if (!rep.ok) return [];
+  const out = [];
+  for (const t of (await rep.json()).filter((x) => !x.pull_request && /^seance\b/i.test(x.title || ""))) {
+    const m = String(t.body || "").match(/```json\n([\s\S]*?)\n```/);
+    let s = null; try { s = JSON.parse(m[1]); } catch {}
+    const exos = Array.isArray(s?.exos) ? s.exos.filter((e) => typeof e?.nom === "string" && Array.isArray(e.series))
+      .map((e) => ({ nom: e.nom, series: e.series.filter((x) => Number.isFinite(x?.c) && Number.isFinite(x?.r) && x.r > 0).map((x) => ({ c: x.c, r: x.r, ...(x.u === "s" ? { u: "s" } : {}) })) }))
+      .filter((e) => e.series.length) : [];
+    out.push({ numero: t.number, seance: /^\d{4}-\d{2}-\d{2}$/.test(s?.jour) && exos.length ? { jour: s.jour, type: ["push", "pull", "legs", "autre"].includes(s.type) ? s.type : "autre", exos } : null });
+  }
+  return out;
+}

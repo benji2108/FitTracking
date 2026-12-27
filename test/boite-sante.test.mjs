@@ -61,3 +61,18 @@ test("photos envoyées du Mac : morceaux recollés dans l'ordre, ticket incomple
   const r = await lirePhotosEnvoyees({ cle: "k", fetch: f });
   assert.deepEqual(r, [{ numero: 7, photos: [{ jour: "2025-08-19", pose: "face", jpeg: "ABCD==" }, { jour: "2026-06-08", pose: "dos", jpeg: "XY==" }] }]);
 });
+
+test("séance passée envoyée du Mac : lue et nettoyée", async () => {
+  const { lireSeancesEnvoyees } = await import("../boite-sante.js");
+  const corps = (o) => "Séance.\n\n```json\n" + JSON.stringify(o) + "\n```";
+  const tickets = [
+    { number: 3, title: "seance 2026-12-26", body: corps({ jour: "2026-12-26", type: "pull", exos: [{ nom: "Curl biceps", series: [{ c: 14, r: 8 }, { c: "x", r: 8 }] }, { nom: "Vide", series: [] }] }) },
+    { number: 4, title: "seance cassée", body: "rien" },
+    { number: 5, title: "programme", body: "" },
+  ];
+  const f = async () => ({ ok: true, json: async () => tickets });
+  assert.deepEqual(await lireSeancesEnvoyees({ cle: "k", fetch: f }), [
+    { numero: 3, seance: { jour: "2026-12-26", type: "pull", exos: [{ nom: "Curl biceps", series: [{ c: 14, r: 8 }] }] } },
+    { numero: 4, seance: null },
+  ]);
+});

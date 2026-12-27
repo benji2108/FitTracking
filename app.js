@@ -16,7 +16,7 @@ import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
 import { construireContexte, rotationValide, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
 import { lireExport, fusionner, resumeSante } from "./sante-import.js";
-import { releverBoite, lireProgrammeEnvoye, lirePhotosEnvoyees, fermerTickets, DEPOT_SANTE } from "./boite-sante.js";
+import { releverBoite, lireProgrammeEnvoye, lirePhotosEnvoyees, lireSeancesEnvoyees, fermerTickets, DEPOT_SANTE } from "./boite-sante.js";
 import { deposerQuestion, attendreReponse } from "./tony-boite.js";
 import { profilDe } from "./analyse-mouvement.js";
 import { repondreTony, analyserSerie, MODELE_TONY, SYSTEME_PHOTOS, textePourClaude, versClaude } from "./coach.js";
@@ -2034,6 +2034,24 @@ async function recevoirProgramme(cle) {
   await fermerTickets({ cle, numeros });
 }
 
+// Une séance passée envoyée du Mac (ticket « seance ») : après confirmation, ses exercices sont rangés à son jour
+// (un exercice déjà noté ce jour-là est remplacé, les autres gardés) et la séance part « à envoyer ».
+async function recevoirSeances(cle) {
+  for (const { numero, seance: x } of await lireSeancesEnvoyees({ cle })) {
+    if (x && x.jour !== jour && x.jour < jour) {
+      const resume = x.exos.map((e) => `• ${e.nom} : ${e.series.map((s) => `${s.u ? s.r + " s" : (s.c ? s.c + "×" : "") + s.r}`).join(", ")}`).join("\n");
+      if (!confirm(`Séance ${x.type} du ${jj(x.jour)} reçue du Mac :\n\n${resume}\n\nL'ajouter à ton carnet ?`)) { await fermerTickets({ cle, numeros: [numero] }); continue; }
+      const k = `carnet:seance:${x.jour}`, local = lire(k)?.doc, dist = distantes.find((s) => s.jour === x.jour);
+      const d = JSON.parse(JSON.stringify(local || dist || { jour: x.jour, type: x.type, exos: [], note: "" }));
+      for (const e of x.exos) { const i = d.exos.findIndex((y) => y.nom === e.nom); if (i >= 0) d.exos[i] = { ...d.exos[i], series: e.series }; else d.exos.push(e); }
+      d.type = x.type; horodater(d);
+      if (!ecrireOuDire(k, { doc: d, sale: true })) continue;
+      toast(`Séance ${x.type} du ${jj(x.jour)} ajoutée`); dessiner();
+    }
+    await fermerTickets({ cle, numeros: [numero] });
+  }
+}
+
 // Des photos de progression envoyées du Mac (ticket « photos-envoi ») : ajoutées à l'onglet Photos, le ticket fermé
 // (le Mac le supprime ensuite en entier, photos comprises).
 async function recevoirPhotos(cle) {
@@ -2058,6 +2076,7 @@ async function releverSante(bavard = false) {
     boiteErreur = "";
     await recevoirProgramme(cle);
     await recevoirPhotos(cle);
+    await recevoirSeances(cle);
     if (r.jours) { ecrire("carnet:sante-brut", r.brut); toast(`Santé mise à jour : ${r.jours} jour${r.jours > 1 ? "s" : ""}, ${r.lignes} mesures`); await charger(); dessiner(); }
     else if (bavard) toast(r.tickets ? `Boîte relevée, mais rien de lisible (${r.ignorees} ligne${r.ignorees > 1 ? "s" : ""} ignorée${r.ignorees > 1 ? "s" : ""})` : "Boîte santé vide : le raccourci n'a encore rien envoyé");
   } catch (e) { boiteErreur = e?.message || "réseau"; if (bavard) toast("Santé automatique : " + boiteErreur); }
