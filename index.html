@@ -881,6 +881,28 @@
   .film-actions { display: flex; gap: 8px; margin: 14px 0 8px; }
   .film-actions .film-noter { background: linear-gradient(135deg, #22c55e, #4ade80); color: #052e16; border: 0; font-weight: 700; }
   .film-tony { white-space: pre-wrap; line-height: 1.45; }
+  /* Onglet Photos : séance photo guidée, avant / après */
+  #photo-cap { width: 100%; max-width: 640px; height: 100%; max-height: none; margin: 0 auto; border-radius: 0; border: 0; padding: 0; background: #000; }
+  #photo-cap-corps { display: flex; flex-direction: column; gap: 8px; height: 100%; box-sizing: border-box;
+    padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); color: var(--texte); }
+  .pc-scene { position: relative; flex: 1; min-height: 0; border-radius: 14px; overflow: hidden; background: #111; }
+  .pc-scene video, .pc-scene img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .pc-ombre { opacity: .35; pointer-events: none; }
+  .miroir .pc-scene video, .miroir .pc-ombre { transform: scaleX(-1); }
+  .pc-decompte { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 700 120px var(--titre); color: #fff; text-shadow: 0 4px 20px #000; pointer-events: none; }
+  .pc-lumiere { font-size: 14px; min-height: 20px; }
+  .pc-lumiere.ok { color: var(--vert); } .pc-lumiere.ko { color: #fdba74; }
+  .ph-go, .ph-tony { width: 100%; min-height: 50px; margin-top: 12px; border: 0; border-radius: 14px; background: var(--plein); color: #fff; font: 600 16px var(--titre); }
+  .ph-tony:disabled { opacity: .6; }
+  .ph-conseils { margin: 8px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.45; color: var(--doux); }
+  .ph-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .ph-duo select { width: 100%; margin-bottom: 6px; }
+  .ph-duo img { width: 100%; border-radius: 10px; display: block; }
+  .ph-vide { aspect-ratio: 3/4; display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px; border: 1px dashed var(--ligne); border-radius: 10px; color: var(--doux); font-size: 13px; }
+  .ph-alerte { color: #fdba74; margin-top: 8px; }
+  .ph-avis { margin-top: 12px; line-height: 1.45; }
+  .ph-ligne { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--ligne); }
+  .ph-ligne:last-child { border-bottom: 0; }
   #grand .g-filmer { flex: 0 0 auto; padding: 0 12px; }
   #reglages { width: 100%; max-width: 640px; height: 100%; max-height: none; margin: 0 auto; border-radius: 0; border: 0;
     padding: calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 24px); overflow-y: auto; }
@@ -930,6 +952,7 @@
 </dialog>
 <div id="grand"><i id="g-niveau"></i><div id="g-corps"></div></div>
 <dialog id="reglages"><div id="reglages-corps"></div></dialog>
+<dialog id="photo-cap"><div id="photo-cap-corps"></div></dialog>
 <dialog id="film"><div id="film-corps"></div></dialog>
 <dialog id="feuille" class="feuille"><div id="feuille-corps"></div></dialog>
 <div id="flash"></div>
@@ -946,7 +969,7 @@
   <div class="t-saisie"><textarea id="t-texte" rows="1" maxlength="4000" placeholder="Écris à Tony…" aria-label="Message à Tony"></textarea>
     <button type="button" id="t-envoyer" data-tony-envoyer aria-label="Envoyer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
 </section>
-<div class="onglets"><button data-onglet="seance" class="choisi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg><span>Séance</span></button><button data-onglet="sante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg><span>Santé</span></button><button data-onglet="progres"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8M15 7h5v5"/></svg><span>Progrès</span></button><button data-onglet="tony" id="o-tony"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.6A7.5 7.5 0 1 1 20 12z"/></svg><span>Tony</span></button></div>
+<div class="onglets"><button data-onglet="seance" class="choisi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg><span>Séance</span></button><button data-onglet="sante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg><span>Santé</span></button><button data-onglet="progres"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8M15 7h5v5"/></svg><span>Progrès</span></button><button data-onglet="photos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Photos</span></button><button data-onglet="tony" id="o-tony"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.6A7.5 7.5 0 1 1 20 12z"/></svg><span>Tony</span></button></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -100,24 +100,33 @@ Donne un retour de technique court et concret :
 Reste prudent : les images sont peu nombreuses et la détection peut se tromper ; si une image ne permet pas de juger, dis-le plutôt que d'inventer. Douleur ou gêne articulaire : conseille d'arrêter.
 Termine TOUJOURS par une dernière ligne, seule : HUMEUR: <neutre|content|sceptique|severe|repos> | <raison en quelques mots>`;
 
+export const SYSTEME_PHOTOS = `Tu es Coach Tony, coach de musculation, en français, tutoiement, style direct mais bienveillant.
+On t'envoie des photos de progression de l'utilisateur, par paires « avant / après » de la même pose (face, profil, dos, face contracté), prises à quelques semaines d'écart, avec ce que l'appli sait de cette période (poids, séances).
+Dis s'il a progressé, de façon concrète :
+1. ce qui a changé, zone par zone, seulement ce qui se voit vraiment (épaules, bras, pecs, dos, taille, abdos, jambes) ;
+2. ce qui n'a pas bougé ou moins que le reste, et ce que ça suggère pour l'entraînement (un ou deux ajustements au plus) ;
+3. un mot d'encouragement honnête.
+Prudence : lumière, posture, distance ou heure différentes changent beaucoup une photo ; signale-le quand c'est le cas plutôt que de conclure. Ne donne pas de pourcentage de masse grasse, ne commente pas l'apparence au-delà de la progression sportive, pas de jugement sur le corps. Si les photos ne permettent pas de juger, dis-le.
+Termine TOUJOURS par une dernière ligne, seule : HUMEUR: <neutre|content|sceptique|severe|repos> | <raison en quelques mots>`;
+
 /**
  * Tony analyse une série filmée : quelques images (JPEG en base64) et les mesures de l'appli.
  * Mêmes erreurs que repondreTony.
  */
-export async function analyserSerie({ cleApi, exo, mesures, images }) {
+export async function analyserSerie({ cleApi, exo, mesures, images, systeme = SYSTEME_ANALYSE }) {
   const client = new Anthropic({ apiKey: cleApi, dangerouslyAllowBrowser: true, maxRetries: 1, timeout: 90000 });
   const content = [];
   for (const im of images || []) {
     content.push({ type: "text", text: im.legende });
     content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: im.base64 } });
   }
-  content.push({ type: "text", text: `Exercice : ${exo}\nMesures de l'appli :\n${mesures}` });
+  content.push({ type: "text", text: exo ? `Exercice : ${exo}\nMesures de l'appli :\n${mesures}` : mesures });
   try {
     const r = await client.beta.messages.create({
       model: MODELE_TONY,
       max_tokens: 3000,
       output_config: { effort: "low" },
-      system: SYSTEME_ANALYSE,
+      system: systeme,
       messages: [{ role: "user", content }],
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",

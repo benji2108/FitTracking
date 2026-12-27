@@ -19,7 +19,8 @@ import { lireExport, fusionner, resumeSante } from "./sante-import.js";
 import { releverBoite, lireProgrammeEnvoye, fermerTickets, DEPOT_SANTE } from "./boite-sante.js";
 import { deposerQuestion, attendreReponse } from "./tony-boite.js";
 import { profilDe } from "./analyse-mouvement.js";
-import { repondreTony, analyserSerie, MODELE_TONY, textePourClaude, versClaude } from "./coach.js";
+import { repondreTony, analyserSerie, MODELE_TONY, SYSTEME_PHOTOS, textePourClaude, versClaude } from "./coach.js";
+import { htmlPhotos, clicPhotos, changementPhotos } from "./photos.js";
 
 // « autre » : une séance hors rotation (cardio, rattrapage…).
 const TYPES = ["push", "pull", "legs", "autre"];
@@ -936,6 +937,7 @@ function dessinerPage(fond = false) {
   if (onglet === "progres") { app.innerHTML = progres(); return; }
   if (onglet === "sante") { app.innerHTML = sante(); return; }
   if (onglet === "tony") { app.innerHTML = ""; return; }   // le panneau #tony (majTony)
+  if (onglet === "photos") { app.innerHTML = htmlPhotos({ redessiner: () => { if (onglet === "photos") dessiner(); }, esc, jj, avecTony: !!analyserPhotos() }); return; }
   const s = seanceDuJour();
   const p = prochaine();
   const c = ctx?.conseil;
@@ -2334,6 +2336,7 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-cle-coller]")) { collerCle($("#cle-collee").value); return; }
   if (Date.now() - sansClic < 450) return;
   if (ev.target.closest("#tony")) { clicTony(ev.target.closest("button")); return; }
+  if (onglet === "photos" && ev.target.closest("#app") && clicPhotos(ev.target.closest("button"), { analyser: analyserPhotos(), md, toast, jour })) return;
   if (ev.target.closest("input, textarea, select")) return;   // un champ garde la main (et le clavier)
   const cal = ev.target.closest("[data-cal]");
   if (cal) { ouvrirJour(cal.dataset.cal); return; }
@@ -2476,6 +2479,7 @@ document.addEventListener("click", (ev) => {
 });
 
 document.addEventListener("change", (ev) => {
+  if (changementPhotos(ev.target)) return;
   if (ev.target.dataset.champ) {
     // La charge ou les répétitions tapées (vue Exercice, feuille d'une série), validées par « OK » du clavier ou en
     // quittant le champ. Le champ est quitté (le clavier se ferme) ; le redessin attend la fin du geste en cours :
@@ -2873,7 +2877,7 @@ document.addEventListener("touchend", (ev) => {
 // Un doigt glissé à l'horizontale passe à l'onglet voisin, dans l'ordre de la barre (vers la gauche : le suivant) ; au
 // bout, rien. Les glissements plus précis gardent la main : une série (ci-dessus), l'en-tête de la vue Exercice
 // (exercice suivant), une rangée qui défile encore de ce côté, un champ, une fenêtre ouverte.
-const ONGLETS = ["seance", "sante", "progres", "tony"];
+const ONGLETS = ["seance", "sante", "progres", "photos", "tony"];
 // Chaque onglet garde sa place : on le retrouve où on l'avait laissé (dessiner() y défile, la page une fois écrite).
 // L'onglet déjà ouvert, touché dans la barre, remonte en haut.
 const places = {};
@@ -4866,6 +4870,26 @@ function tailleTony() {
 }
 window.visualViewport?.addEventListener("resize", tailleTony);
 window.visualViewport?.addEventListener("scroll", tailleTony);
+// Tony compare deux séances photo (photos.js) : par l'API si une clé Claude est là, sinon par le Mac. Les photos du
+// corps passent en mode « prive » : le Mac supprime le ticket entier une fois la réponse lue.
+function contextePhotos(a, b) {
+  const P = pesees(), proche = (j) => P.reduce((m, x) => (Math.abs(Date.parse(x[0]) - Date.parse(j)) < Math.abs(Date.parse(m?.[0] ?? 0) - Date.parse(j)) ? x : m), null);
+  const pa = proche(a), pb = proche(b);
+  const n = toutesSeances().filter((x) => x.jour > a && x.jour <= b && x.exos?.some((e) => e.series?.length)).length;
+  return [`Photos « avant » du ${a}, « après » du ${b} (${Math.round((Date.parse(b) - Date.parse(a)) / 864e5)} jours d'écart).`,
+    pa && pb ? `Poids : ${virgule(pa[1])} kg (le ${pa[0]}) → ${virgule(pb[1])} kg (le ${pb[0]}).` : "Poids : pas assez de pesées pour comparer.",
+    `Séances notées entre les deux : ${n}.`,
+    `Programme : ${SEANCES.map((t) => `${t} : ${lireProgramme()[t].map((e) => e.nom).join(", ")}`).join(" | ")}`].join("\n");
+}
+function analyserPhotos() {
+  if (cleClaude()) return ({ avant, apres, images }) => analyserSerie({ cleApi: cleClaude(), exo: null, mesures: contextePhotos(avant, apres), images, systeme: SYSTEME_PHOTOS });
+  if (cleGithub()) return async ({ avant, apres, images }) => {
+    const numero = await deposerQuestion({ cle: cleGithub(), uid: `${Date.now().toString(36)}-${nouvelId()}`, genre: "photos", prive: true, images, message: contextePhotos(avant, apres) });
+    return attendreReponse({ cle: cleGithub(), numero, delai: 300e3 });
+  };
+  return null;
+}
+
 // « Demander dans Claude » : la question, les consignes de Tony et tes données partent dans l'app Claude (ton
 // abonnement), sans clé API. Sans clé, c'est aussi ce que font l'envoi et les questions toutes prêtes.
 const QUESTION_PAR_DEFAUT = "Fais-moi le point : comment je vais, et que dois-je faire aujourd'hui ?";

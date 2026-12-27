@@ -1,0 +1,226 @@
+// L'onglet Photos : des photos de progression prises toujours de la même façon (4 poses guidées, ombre de la première
+// photo pour se replacer, contrôle de la lumière par rapport à la première), un comparateur avant / après, et l'avis de
+// Tony. Les photos restent dans le téléphone (IndexedDB « carnet-photos ») ; elles ne partent que si on demande l'avis
+// de Tony, réduites, et le ticket qui les porte est supprimé du dépôt par le Mac une fois lu.
+
+export const POSES = [
+  { id: "face", nom: "Face", consigne: "De face, bras le long du corps légèrement écartés, pieds largeur de hanches. Relâché : ventre ni rentré ni gonflé." },
+  { id: "profil", nom: "Profil", consigne: "Tourné à 90°, côté gauche vers le téléphone, bras le long du corps, regard droit devant. Relâché." },
+  { id: "dos", nom: "Dos", consigne: "De dos, bras légèrement écartés, pieds largeur de hanches. Relâché." },
+  { id: "biceps", nom: "Face contracté", consigne: "De face, double biceps : bras levés, coudes à hauteur d'épaules, tout contracté (abdos compris)." },
+];
+export const CONSEILS = [
+  "Même endroit, même heure : le matin, à jeun, avant l'entraînement (le pump et le repas changent tout).",
+  "Même lumière : face à une fenêtre ou une lampe, jamais à contre-jour. L'indicateur compare à ta première photo.",
+  "Même tenue (boxer ou short), même distance : téléphone posé debout à hauteur de nombril, à 2 m environ.",
+  "Toutes les 2 à 4 semaines suffit : d'une semaine à l'autre, on ne voit rien.",
+];
+
+// ───────────────────────── stockage (IndexedDB) : { id: "AAAA-MM-JJ:pose", jour, pose, blob, lum, rb, t }
+let db = null;
+const ouvrirDB = () => db ? Promise.resolve(db) : new Promise((ok, ko) => {
+  const r = indexedDB.open("carnet-photos", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("photos", { keyPath: "id" });
+  r.onsuccess = () => ok((db = r.result)); r.onerror = () => ko(r.error);
+});
+const req = (mode, f) => ouvrirDB().then((d) => new Promise((ok, ko) => { const q = f(d.transaction("photos", mode).objectStore("photos")); q.onsuccess = () => ok(q.result); q.onerror = () => ko(q.error); }));
+const toutes = () => req("readonly", (s) => s.getAll());
+const garder = (p) => req("readwrite", (s) => s.put(p));
+const effacer = (id) => req("readwrite", (s) => s.delete(id));
+
+// ───────────────────────── lumière : luminance moyenne (0-255) et rapport rouge / bleu (chaleur)
+export function mesurerLumiere(source) {
+  const c = document.createElement("canvas"); c.width = 48; c.height = 64;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(source, 0, 0, 48, 64);
+  const d = g.getImageData(0, 0, 48, 64).data;
+  let R = 0, G = 0, B = 0; const n = d.length / 4;
+  for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; }
+  R /= n; G /= n; B /= n;
+  return { lum: 0.2126 * R + 0.7152 * G + 0.0722 * B, rb: R / Math.max(1, B) };
+}
+/** Écart à la lumière de référence : { ok, texte }. Seuils : ±12 % de luminance, ±8 % de chaleur. */
+export function comparerLumiere(m, ref) {
+  if (!ref) return { ok: true, texte: "Première photo de cette pose : elle servira de référence de lumière." };
+  const dl = (m.lum - ref.lum) / Math.max(1, ref.lum), dc = (m.rb - ref.rb) / Math.max(0.01, ref.rb);
+  const pb = [];
+  if (Math.abs(dl) > 0.12) pb.push(`${dl < 0 ? "plus sombre" : "plus claire"} (${dl > 0 ? "+" : ""}${Math.round(dl * 100)} %)`);
+  if (Math.abs(dc) > 0.08) pb.push(dc > 0 ? "plus chaude (jaune)" : "plus froide (bleue)");
+  return pb.length ? { ok: false, texte: `Lumière ${pb.join(", ")} que ta première photo.` } : { ok: true, texte: "Lumière proche de ta première photo ✓" };
+}
+
+// ───────────────────────── état de l'onglet
+let photos = null, urls = new Map(), charge = false, rafraichir = () => {};
+let choixPose = "face", avant = null, apres = null, avis = null, attente = false, effaceConfirm = null;
+const urlDe = (p) => { if (!urls.has(p.id)) urls.set(p.id, URL.createObjectURL(p.blob)); return urls.get(p.id); };
+async function recharger() {
+  photos = (await toutes().catch(() => [])).sort((a, b) => a.id.localeCompare(b.id));
+  for (const [id, u] of urls) if (!photos.some((p) => p.id === id)) { URL.revokeObjectURL(u); urls.delete(id); }
+  rafraichir();
+}
+const jours = () => [...new Set((photos || []).map((p) => p.jour))].sort();
+const de = (jour, pose) => (photos || []).find((p) => p.jour === jour && p.pose === pose);
+const reference = (pose) => (photos || []).find((p) => p.pose === pose);   // la plus ancienne (tri par id = date)
+
+/** Le HTML de l'onglet (synchrone, d'après ce qui est chargé) ; `redessiner` est rappelé quand ça change. */
+export function htmlPhotos({ redessiner, esc, jj, avecTony }) {
+  rafraichir = redessiner;
+  if (!charge) { charge = true; recharger(); }
+  if (!photos) return `<div class="carte">Chargement des photos…</div>`;
+  const J = jours();
+  if (avant && !J.includes(avant)) avant = null;
+  if (apres && !J.includes(apres)) apres = null;
+  const a = avant || J[0], b = apres || J[J.length - 1];
+  let h = `<div class="carte"><b>Photos de progression</b>
+    <div class="sous">${J.length ? `${J.length} séance${J.length > 1 ? "s" : ""} photo, la dernière le ${jj(J[J.length - 1])}.` : "Aucune photo pour l'instant."} Elles restent dans ton téléphone.</div>
+    <button class="ph-go" data-ph="nouvelle">📸 Nouvelle séance photo (4 poses)</button>
+    <details class="pause"${J.length ? "" : " open"}><summary>Pour des photos comparables</summary><ul class="ph-conseils">${CONSEILS.map((c) => `<li>${esc(c)}</li>`).join("")}</ul></details></div>`;
+  if (!J.length) return h;
+  h += `<div class="carte"><b>Avant / après</b>
+    <div class="motifs">${POSES.map((p) => `<button data-ph-pose="${p.id}" class="${p.id === choixPose ? "choisi" : ""}">${esc(p.nom)}</button>`).join("")}</div>
+    <div class="ph-duo">${[["avant", a], ["apres", b]].map(([cote, j]) => {
+      const p = de(j, choixPose);
+      return `<div><select data-ph-date="${cote}" aria-label="date ${cote}">${J.map((x) => `<option value="${x}" ${x === j ? "selected" : ""}>${jj(x)}</option>`).join("")}</select>
+        ${p ? `<img src="${urlDe(p)}" alt="${esc(POSES.find((x) => x.id === choixPose).nom)} du ${jj(j)}">` : `<div class="ph-vide">pas de photo « ${esc(POSES.find((x) => x.id === choixPose).nom)} » ce jour-là</div>`}</div>`;
+    }).join("")}</div>`;
+  const pa = de(a, choixPose), pb = de(b, choixPose);
+  if (pa && pb && a !== b) { const l = comparerLumiere(pb, pa); if (!l.ok) h += `<div class="sous ph-alerte">⚠ ${esc(l.texte.replace("ta première photo", "la photo d'avant"))} La comparaison est moins fiable.</div>`; }
+  if (avecTony && a !== b) h += `<button class="ph-tony" data-ph="tony" ${attente ? "disabled" : ""}>${attente ? "Tony compare tes photos…" : `Tony : ai-je progressé ? (${jj(a)} → ${jj(b)})`}</button>`;
+  else if (a === b) h += `<div class="sous">Choisis deux dates différentes pour comparer.</div>`;
+  if (avis) h += `<div class="ph-avis">${avis}</div>`;
+  h += `</div><div class="carte"><b>Séances photo</b>${J.slice().reverse().map((j) => `<div class="ph-ligne"><span>${jj(j)} · ${POSES.filter((p) => de(j, p.id)).length}/4</span>
+    <button class="lien petit" data-ph-efface="${j}">${effaceConfirm === j ? "Toucher encore pour effacer" : "Effacer"}</button></div>`).join("")}</div>`;
+  return h;
+}
+
+/** Les clics de l'onglet (data-ph…). Rend true si le clic était pour lui. */
+export function clicPhotos(t, { analyser, md, toast, jour }) {
+  if (!t) return false;
+  if (t.dataset.ph === "nouvelle") { ouvrirSeance({ jour, toast }); return true; }
+  if (t.dataset.phPose) { choixPose = t.dataset.phPose; rafraichir(); return true; }
+  if (t.dataset.phEfface) {
+    const j = t.dataset.phEfface;
+    if (effaceConfirm !== j) { effaceConfirm = j; setTimeout(() => { if (effaceConfirm === j) { effaceConfirm = null; rafraichir(); } }, 4000); rafraichir(); return true; }
+    effaceConfirm = null;
+    Promise.all((photos || []).filter((p) => p.jour === j).map((p) => effacer(p.id))).then(recharger);
+    return true;
+  }
+  if (t.dataset.ph === "tony" && analyser) { demanderTony({ analyser, md }); return true; }
+  return false;
+}
+export function changementPhotos(el) {
+  if (!el?.dataset?.phDate) return false;
+  if (el.dataset.phDate === "avant") avant = el.value; else apres = el.value;
+  avis = null; rafraichir(); return true;
+}
+
+// Réduit une photo pour l'envoi : 480 px de large, JPEG (base64 sans en-tête).
+async function reduite(blob, large = 480) {
+  const im = await createImageBitmap(blob);
+  const c = document.createElement("canvas"); c.width = large; c.height = Math.round(im.height * large / im.width);
+  c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.72).split(",")[1];
+}
+async function demanderTony({ analyser, md }) {
+  const J = jours(), a = avant || J[0], b = apres || J[J.length - 1];
+  const images = [];
+  for (const p of POSES) for (const [j, quand] of [[a, "avant"], [b, "après"]]) {
+    const x = de(j, p.id);
+    if (x) images.push({ legende: `${p.nom}, ${quand} (${j})`, base64: await reduite(x.blob) });
+  }
+  attente = true; avis = null; rafraichir();
+  try {
+    const r = await analyser({ avant: a, apres: b, images });
+    avis = md(r.texte);
+  } catch (e) { avis = `Tony n'a pas pu répondre : ${e.message}`; }
+  attente = false; rafraichir();
+}
+
+// ───────────────────────── la séance photo : caméra, ombre de la référence, lumière, compte à rebours
+function ouvrirSeance({ jour, toast }) {
+  const dlg = document.getElementById("photo-cap"), corps = document.getElementById("photo-cap-corps");
+  let flux = null, face = "user", i = 0, minuteur = 0, prise = null, ombre = true, lumiereT = 0;
+  const $ = (s) => corps.querySelector(s);
+  const parler = (t) => { try { const u = new SpeechSynthesisUtterance(t); u.lang = "fr-FR"; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch {} };
+  corps.innerHTML = `<div class="film-tete"><b class="pc-titre"></b><button type="button" class="film-x" data-pc="fermer" aria-label="Fermer">✕</button></div>
+    <div class="pc-consigne sous"></div>
+    <div class="pc-scene"><video playsinline muted autoplay></video><img class="pc-ombre" alt=""><img class="pc-prise" alt="" hidden><div class="pc-decompte"></div></div>
+    <div class="pc-lumiere"></div>
+    <div class="film-bas pc-bas"></div>`;
+  const video = $("video");
+  dlg.showModal();
+
+  async function camera() {
+    flux?.getTracks().forEach((t) => t.stop());
+    flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: face, width: { ideal: 1080 }, height: { ideal: 1920 } }, audio: false });
+    video.srcObject = flux; await video.play();
+    corps.classList.toggle("miroir", face === "user");
+  }
+  function etape() {
+    const p = POSES[i], ref = reference(p.id);
+    $(".pc-titre").textContent = `${i + 1}/4 · ${p.nom}`;
+    $(".pc-consigne").textContent = p.consigne;
+    const o = $(".pc-ombre");
+    if (ref && ombre) { o.src = urlDe(ref); o.hidden = false; } else o.hidden = true;
+    $(".pc-prise").hidden = true; video.hidden = false; prise = null;
+    $(".pc-bas").innerHTML = `<button type="button" data-pc="camera">🔄</button>${ref ? `<button type="button" data-pc="ombre">${ombre ? "Ombre ✓" : "Ombre"}</button>` : ""}<button type="button" class="film-go" data-pc="declencher">Prendre (5 s)</button>`;
+  }
+  function verifierLumiere() {
+    if (video.readyState >= 2 && !prise && !minuteur) {
+      const l = comparerLumiere(mesurerLumiere(video), reference(POSES[i].id));
+      const el = $(".pc-lumiere"); el.textContent = l.texte; el.className = `pc-lumiere ${l.ok ? "ok" : "ko"}`;
+    }
+    lumiereT = setTimeout(verifierLumiere, 600);
+  }
+  function declencher() {
+    let n = 5;
+    const tic = () => {
+      if (n === 0) { minuteur = 0; $(".pc-decompte").textContent = ""; capturer(); return; }
+      $(".pc-decompte").textContent = n; parler(String(n)); n--; minuteur = setTimeout(tic, 1000);
+    };
+    $(".pc-bas").innerHTML = `<button type="button" data-pc="annuler">Annuler</button>`;
+    parler(POSES[i].nom); minuteur = setTimeout(tic, 900);
+  }
+  function capturer() {
+    const w = video.videoWidth, h = video.videoHeight, k = Math.min(1, 1280 / Math.max(w, h));
+    const c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);   // l'image telle que la caméra la voit (pas en miroir)
+    const m = mesurerLumiere(c);
+    c.toBlob((blob) => {
+      prise = { blob, ...m };
+      const im = $(".pc-prise"); im.src = URL.createObjectURL(blob); im.hidden = false; video.hidden = true; $(".pc-ombre").hidden = true;
+      parler("Photo prise");
+      const l = comparerLumiere(m, reference(POSES[i].id));
+      const el = $(".pc-lumiere"); el.textContent = l.texte; el.className = `pc-lumiere ${l.ok ? "ok" : "ko"}`;
+      $(".pc-bas").innerHTML = `<button type="button" data-pc="refaire">Reprendre</button><button type="button" class="film-go" data-pc="garder">${i < 3 ? "Garder, pose suivante" : "Garder et finir"}</button>`;
+    }, "image/jpeg", 0.85);
+  }
+  async function garderPrise() {
+    await garder({ id: `${jour}:${POSES[i].id}`, jour, pose: POSES[i].id, blob: prise.blob, lum: prise.lum, rb: prise.rb, t: Date.now() });
+    URL.revokeObjectURL($(".pc-prise").src);
+    await recharger();
+    if (++i < POSES.length) etape(); else { quitter(); toast("Séance photo enregistrée"); }
+  }
+  function quitter() {
+    clearTimeout(minuteur); clearTimeout(lumiereT);
+    flux?.getTracks().forEach((t) => t.stop());
+    corps.removeEventListener("click", clic); dlg.removeEventListener("cancel", annuler);
+    if (dlg.open) dlg.close();
+    corps.innerHTML = ""; rafraichir();
+  }
+  const annuler = (e) => { e.preventDefault(); quitter(); };
+  function clic(e) {
+    const a = e.target.closest("[data-pc]")?.dataset.pc;
+    if (a === "fermer") quitter();
+    else if (a === "camera") { face = face === "user" ? "environment" : "user"; camera().catch(() => {}); }
+    else if (a === "ombre") { ombre = !ombre; etape(); }
+    else if (a === "declencher") declencher();
+    else if (a === "annuler") { clearTimeout(minuteur); minuteur = 0; $(".pc-decompte").textContent = ""; etape(); }
+    else if (a === "refaire") { URL.revokeObjectURL($(".pc-prise").src); etape(); }
+    else if (a === "garder") garderPrise();
+  }
+  corps.addEventListener("click", clic); dlg.addEventListener("cancel", annuler);
+  etape();
+  camera().then(verifierLumiere).catch(() => {
+    $(".pc-lumiere").textContent = "Caméra refusée : autorise-la dans Réglages › Safari › Caméra (ou à la question d'iOS), puis réessaie.";
+  });
+}

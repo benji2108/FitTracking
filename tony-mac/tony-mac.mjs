@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SYSTEME_TONY, SYSTEME_ANALYSE } from "../coach.js";
+import { SYSTEME_TONY, SYSTEME_ANALYSE, SYSTEME_PHOTOS } from "../coach.js";
 import { lireQuestion, MARQUE_REPONSE, promptDe } from "../tony-boite.js";
 
 const DEPOT = process.env.TONY_DEPOT || "benji2108/fittracking-sante";
@@ -29,6 +29,17 @@ async function repondre(ticket) {
   try {
     // Les images d'une série filmée : déposées par l'appli dans tony/<uid>-<i>.jpg, lues ici puis effacées.
     const images = [];
+    // Les photos du corps (prive) : une image par commentaire ; tant qu'elles ne sont pas toutes là, on attend.
+    if (q.enCommentaires?.length) {
+      const coms = (await gh(`repos/${DEPOT}/issues/${ticket.number}/comments?per_page=50`)) || [];
+      const ims = coms.map((c) => String(c.body || "").match(/^<!-- image (\d+) -->\n([A-Za-z0-9+/=\s]+)$/)).filter(Boolean);
+      if (ims.length < q.enCommentaires.length) { journal(`#${ticket.number} : images en cours d'envoi (${ims.length}/${q.enCommentaires.length})`); return; }
+      for (const m of ims.sort((a, b) => a[1] - b[1])) {
+        const local = join(dossier, `photo-${m[1]}.jpg`);
+        await writeFile(local, Buffer.from(m[2].replace(/\s/g, ""), "base64"));
+        images.push({ legende: q.enCommentaires[m[1] - 1] || `image ${m[1]}`, local });
+      }
+    }
     for (const [i, im] of (q.images || []).entries()) {
       const f = await gh(`repos/${DEPOT}/contents/${im.chemin}`);
       const local = join(dossier, `image-${i + 1}.jpg`);
@@ -36,7 +47,7 @@ async function repondre(ticket) {
       images.push({ legende: im.legende, local });
       await gh(`repos/${DEPOT}/contents/${im.chemin}`, ["-X", "DELETE", "-f", `message=tony : image lue`, "-f", `sha=${f.sha}`]).catch(() => {});
     }
-    const systeme = q.genre === "analyse" ? SYSTEME_ANALYSE : SYSTEME_TONY;
+    const systeme = q.genre === "photos" ? SYSTEME_PHOTOS : q.genre === "analyse" ? SYSTEME_ANALYSE : SYSTEME_TONY;
     const sortie = await lancer("claude", ["-p", "--system-prompt", systeme, "--tools", images.length ? "Read" : "", "--allowedTools", "Read",
       "--no-session-persistence", "--safe-mode", "--strict-mcp-config", "--output-format", "text"], { entree: promptDe(q, images), cwd: dossier });
     const texte = sortie.trim();
@@ -44,6 +55,7 @@ async function repondre(ticket) {
     await gh(`repos/${DEPOT}/issues/${ticket.number}/comments`, ["-X", "POST", "-f", `body=${MARQUE_REPONSE}\n${texte}`]);
     await fermer(ticket.number);
     journal(`#${ticket.number} répondu (${texte.length} car.)`);
+    if (q.enCommentaires?.length) aSupprimer.set(ticket.number, Date.now());
   } finally { await rm(dossier, { recursive: true, force: true }); }
 }
 const fermer = async (n, raison) => {
@@ -51,8 +63,24 @@ const fermer = async (n, raison) => {
   await gh(`repos/${DEPOT}/issues/${n}`, ["-X", "PATCH", "-f", "state=closed"]);
 };
 
+// Les tickets de photos sont supprimés en entier (images comprises) 10 min après la réponse, le temps que l'appli la lise.
+// Au démarrage, ceux d'avant (Mac redémarré) sont retrouvés parmi les tickets fermés.
+const aSupprimer = new Map();
+async function supprimerPhotos() {
+  for (const [n, t] of aSupprimer) {
+    if (Date.now() - t < 10 * 60e3) continue;
+    try { await lancer("gh", ["issue", "delete", String(n), "-R", DEPOT, "--yes"]); journal(`#${n} (photos) supprimé`); aSupprimer.delete(n); }
+    catch (e) { journal(`#${n} suppression impossible : ${e.message}`); }
+  }
+}
+async function retrouverPhotos() {
+  const fermes = (await gh(`repos/${DEPOT}/issues?state=closed&per_page=50`).catch(() => [])) || [];
+  for (const t of fermes) if (/^tony\b/.test(t.title) && lireQuestion(t.body)?.enCommentaires?.length) aSupprimer.set(t.number, Date.parse(t.closed_at) || 0);
+}
+
 const essais = new Map();
 async function tour() {
+  await supprimerPhotos();
   const tickets = (await gh(`repos/${DEPOT}/issues?state=open&sort=created&direction=asc&per_page=20`)) || [];
   for (const t of tickets.filter((x) => !x.pull_request && /^tony\b/.test(x.title))) {
     try { await repondre(t); essais.delete(t.number); }
@@ -65,6 +93,7 @@ async function tour() {
 }
 
 journal(`Tony sur le Mac : relève ${DEPOT} toutes les ${PAUSE / 1000} s`);
+await retrouverPhotos();
 for (;;) {
   try { await tour(); } catch (e) { journal("relève impossible :", e.message); }
   await new Promise((r) => setTimeout(r, PAUSE));

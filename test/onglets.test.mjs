@@ -10,8 +10,9 @@ test("ongletVoisin : l'ordre de la barre, rien au bout, ni court, ni en biais", 
   const depuis = (nom, dx, dy = 0) => b.json(`(onglet = ${JSON.stringify(nom)}, ongletVoisin(${dx}, ${dy}))`);
   assert.equal(depuis("seance", -80), "sante");
   assert.equal(depuis("sante", 80), "seance");
-  assert.equal(depuis("progres", -80, 40), "tony");
+  assert.equal(depuis("progres", -80, 40), "photos");
   assert.equal(depuis("seance", 80), null);
+  assert.equal(depuis("progres", -80), "photos");
   assert.equal(depuis("tony", -80), null);
   assert.equal(depuis("sante", -59), null);
   assert.equal(depuis("sante", -80, 60), null);
