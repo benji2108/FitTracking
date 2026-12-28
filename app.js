@@ -1996,11 +1996,11 @@ let collerSante = false;
 function carteImport(S) {
   const maj = S?.maj ? new Date(S.maj) : null;
   return `<div class="carte"><b>Bracelet Garmin</b> <span class="sous">${S ? `données jusqu'au ${jj(S.montre)}${maj ? ` · importées ${quand(jourDeTs(maj.getTime()))} à ${maj.toTimeString().slice(0, 5)}` : ""}` : "rien d'importé pour l'instant"}</span>
-    <div class="sous" style="margin-top:6px">${cleGithub() ? `Automatique : le raccourci du matin dépose tes mesures, l'appli les relève à l'ouverture.${boiteErreur ? ` <b>Dernier essai : ${esc(boiteErreur)}.</b>` : ""}` : "Pour que ça arrive tout seul : Réglages › Santé automatique. Sinon, lance le raccourci, puis :"}</div>
+    <div class="sous" style="margin-top:6px">${cleGithub() ? `Automatique : le Mac lit Garmin Connect plusieurs fois par jour, l'appli relève les mesures à l'ouverture.${boiteErreur ? ` <b>Dernier essai : ${esc(boiteErreur)}.</b>` : ""}` : "Pour que ça arrive tout seul : Réglages › Santé automatique. Sinon, lance le raccourci, puis :"}</div>
     ${cleGithub() ? `<div class="ligne2"><button data-sante-relever>Relever maintenant</button></div>` : ""}
     <div class="ligne2"><button data-sante-importer>Importer depuis le presse-papiers</button></div>
     ${collerSante ? `<textarea id="sante-colle" placeholder="Colle ici le texte copié par le raccourci"></textarea><div class="ligne2"><button data-sante-colle>Importer ce texte</button></div>` : ""}
-    <details class="pause"><summary>Comment installer le raccourci</summary>${AIDE_RACCOURCI}</details></div>`;
+    <details class="pause"><summary>Sans le Mac : le raccourci iPhone</summary>${AIDE_RACCOURCI}</details></div>`;
 }
 const AIDE_RACCOURCI = `<p>1. Dans <b>Garmin Connect</b> › Plus › Réglages › Applis connectées › <b>Santé (Apple)</b> : active le partage (sommeil, fréquence cardiaque, pas, poids).</p>
   <p>2. Dans l'app <b>Raccourcis</b>, crée « FitTracking Santé » en suivant la fiche <b>RACCOURCI.md</b> du dépôt (5 recherches dans Santé, une ligne par échantillon, puis « Copier dans le presse-papiers »).</p>
@@ -2101,10 +2101,11 @@ function sante() {
   { const n = dernier("sommeil"), fc = dernier("fc"), v = dernier("vfc");
     const auj = J.find((x) => x.j === jour), pas = auj?.pas ?? null;
     h += `<div class="tuiles">`
-      + tuile("Nuit", n ? hm(n.sommeil) : null, "", n ? `${quand(n.j)} · cible ${hm(C.sommeil)}` : "pas de nuit récente",
+      + tuile("Nuit", n ? hm(n.sommeil) : null, "", n ? `${quand(n.j)}${n.score ? ` · score ${n.score}` : ` · cible ${hm(C.sommeil)}`}` : "pas de nuit récente",
           !n ? "" : n.sommeil >= C.sommeil ? "vert" : n.sommeil < C.sommeil - 60 ? "rouge" : "jaune")
       + (fc ? tuile("FC au repos", fc.fc, " bpm", S.fc30 ? `moyenne ${S.fc30} · ${quand(fc.j)}` : quand(fc.j), !S.fc30 ? "" : fc.fc >= S.fc30 + 5 ? "rouge" : fc.fc > S.fc30 + 2 ? "jaune" : "vert") : "")
       + (v ? tuile("VFC", v.vfc, " ms", v.vfc_bas ? `habituel ${v.vfc_bas}–${v.vfc_haut}` : quand(v.j), !v.vfc_bas ? "" : v.vfc < v.vfc_bas ? "jaune" : "vert") : "")
+      + (dernier("bb") ? ((b) => tuile("Body Battery", b.bb, "", `au réveil · ${quand(b.j)}`, b.bb >= 70 ? "vert" : b.bb < 40 ? "rouge" : "jaune"))(dernier("bb")) : "")
       + (J.some((x) => x.pas != null) ? tuile("Pas", pas != null ? pas.toLocaleString("fr-FR") : null, "", `aujourd'hui · cible ${C.pas.toLocaleString("fr-FR")}`, pas == null ? "" : pas >= C.pas ? "vert" : "") : "")
       + `</div>`; }
   // Signes de fatigue : FC au repos haute ou VFC sous l'habituel, une nuit courte. Des repères, pas un diagnostic.
@@ -2133,7 +2134,7 @@ function sante() {
       h += `<div class="carte"><div class="c-tete"><b>Nuit</b><span class="sous">${quand(n.j)}${n.couche ? ` · ${n.couche} → ${n.leve}` : ""}</span></div>
         <div class="phases">${ph.map(([k, , c]) => `<i style="width:${(n[k] / tot * 100).toFixed(1)}%;background:${c}"></i>`).join("")}</div>
         <div class="legende">${ph.map(([k, nom, c]) => `<span><i style="background:${c}"></i>${nom} ${hm(n[k])}</span>`).join("")}</div>${habitudes}</div>`;
-    } else h += `<div class="carte sous">Aucune nuit importée récemment : porte le bracelet la nuit, ouvre Garmin Connect pour le synchroniser, puis relance le raccourci.${habitudes}</div>`;
+    } else h += `<div class="carte sous">Aucune nuit importée récemment : porte le bracelet la nuit, ouvre Garmin Connect pour le synchroniser : le Mac la relèvera au prochain passage.${habitudes}</div>`;
 
     // FC au repos et VFC sont dans les tuiles du haut : rien n'est dit deux fois.
 
@@ -2186,6 +2187,8 @@ function sante() {
     h += courbe("Sommeil", pt("sommeil"), { ...o, refs: [C.sommeil], fmt: hm, couleur: "#5e5ce6", legende: "pointillés : ta cible" });
     h += courbe("VFC (nuit)", pt("vfc"), { ...o, bande: v?.vfc_bas ? [v.vfc_bas, v.vfc_haut] : null, couleur: "var(--vert)", legende: "ms, bande verte : ton habituel" });
     h += courbe("FC au repos", pt("fc"), { ...o, couleur: "var(--rouge)", legende: "bpm" });
+    if (J.some((x) => x.bb != null)) h += courbe("Body Battery (max du jour)", pt("bb"), { ...o, bas: 0, couleur: "#30d158", legende: "sur 100" });
+    if (J.some((x) => x.stress != null)) h += courbe("Stress moyen", pt("stress"), { ...o, bas: 0, couleur: "#ff9f0a", legende: "sur 100, plus bas = plus reposé" });
     h += courbe("Pas", pt("pas"), { ...o, refs: [C.pas], bas: 0, fmt: (v) => (v >= 1000 ? `${virgule(v / 1000)}k` : String(Math.round(v))), couleur: "var(--accent)" });
     h += courbe("Heure de coucher", pt("coucher"), { ...o, fmt: (v) => { const t = Math.round(v) + 1080; return `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; },
       couleur: "var(--ciel)", legende: "plus c'est plat, plus c'est régulier" });
@@ -4784,7 +4787,7 @@ function contexteDeTony() {
   const J = (ctx?.jours || []).slice(-7);
   if (J.length) {
     L.push("", "Bracelet Garmin (via Santé) sur les derniers jours :");
-    for (const d of J) L.push(`- ${d.j} : ${[d.sommeil != null ? `sommeil ${hm(d.sommeil)}` : "", d.fc != null ? `FC repos ${d.fc}` : "", d.vfc != null ? `VFC ${d.vfc} ms` : "", d.pas != null ? `${d.pas} pas` : ""].filter(Boolean).join(", ") || "rien"}`);
+    for (const d of J) L.push(`- ${d.j} : ${[d.sommeil != null ? `sommeil ${hm(d.sommeil)}` : "", d.fc != null ? `FC repos ${d.fc}` : "", d.vfc != null ? `VFC ${d.vfc} ms` : "", d.pas != null ? `${d.pas} pas` : "", d.score != null ? `score sommeil ${d.score}` : "", d.bb != null ? `Body Battery ${d.bb}` : "", d.stress != null ? `stress ${d.stress}` : ""].filter(Boolean).join(", ") || "rien"}`);
   }
   const jr = journalDuJour();
   const res = ["Énergie", "Humeur"].filter((k) => jr[k] != null).map((k) => `${k.toLowerCase()} ${jr[k]}/5`);
