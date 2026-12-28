@@ -144,6 +144,8 @@ export function exerciceDe(nom, perso = {}) {
  * @param sante      résultat de resumeSante (sante-import.js), ou null
  */
 /** La rotation choisie dans Réglages : les trois séances, dans un ordre, puis éventuellement « repos ». */
+import { formeDuJour } from "./forme.js";
+
 export function rotationValide(r) {
   if (!Array.isArray(r)) return [...SEANCES];
   const s = r.filter((x) => SEANCES.includes(x));
@@ -174,5 +176,7 @@ export function construireContexte({ programme, perso = {}, sante = null, rotati
     demi_vie: { ...DEMI_VIE },
   };
   if (sante) Object.assign(ctx, sante);   // jours, sante, pesees (sante-import.js)
+  // La forme du jour (forme.js) : la carte de Tony en haut de la séance, tirée des mesures Garmin du matin.
+  if (sante?.sante?.jour) { ctx.aujourdhui = sante.sante.jour; const f = formeDuJour({ jours: sante.jours, sante: sante.sante, jour: sante.sante.jour }); if (f) ctx.conseil = f; }
   return ctx;
 }

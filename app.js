@@ -11,6 +11,7 @@ import { pictosDe } from "./pictos.js";
 import { CORPS } from "./corps.js";
 import { BAREMES, PALIERS, CONVERSIONS, BARRE_GUIDEE, niveauExo, viserSeuil, niveauxParGroupe, texteNote, palierDeNote, trophees } from "./niveaux.js";
 import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.js";
+import { texteForme } from "./forme.js";
 import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
 import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
@@ -943,7 +944,9 @@ function dessinerPage(fond = false) {
   if (onglet === "photos") { app.innerHTML = htmlPhotos({ redessiner: () => { if (onglet === "photos") dessiner(); }, esc, jj, md, avecTony: !!analyserPhotos() }); return; }
   const s = seanceDuJour();
   const p = prochaine();
-  const c = ctx?.conseil;
+  const c0 = ctx?.conseil;
+  // La forme du jour un jour de repos : le texte de repos (forme.js), la séance du jour sinon.
+  const c = c0?.local && p === "repos" && !s.exos.some((e) => e.series?.length) ? { ...c0, texte: c0.texteRepos } : c0;
   let h = "";
   if (c && ctx.aujourdhui === jour) {
     const long = String(c.texte ?? "").length > 220, v = visageTony(tonyEtat.doc?.humeur);
@@ -4778,6 +4781,7 @@ function contexteDeTony() {
     const lignes = Object.entries(nv).filter(([, v]) => v).map(([n, v]) => `${n} : ${texteNote(v.note)}`);
     if (lignes.length) L.push("", `Niveaux de force estimés (barèmes strengthlevel, poids ${virgule(pc)} kg) : ${lignes.join(" ; ")}`);
   } catch {}
+  if (ctx?.conseil?.local && ctx.aujourdhui === jour) L.push("", texteForme(ctx.conseil));
   const rep = texteRepas({ jour, poids: poidsCorps() || reglages().poidsCorps || 0 });
   if (rep) L.push("", rep);
   const bil = texteBilans(undefined, 2, 1200);
