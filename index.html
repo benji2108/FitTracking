@@ -424,6 +424,13 @@
   .ra-favs button.gerer { border-color: var(--rouge); }
   .ra-favs small { color: var(--doux); }
   .ra-actions { display: flex; gap: 8px; }
+  .ra-ajout { margin: 12px 0 4px; padding-top: 12px; border-top: 1px solid var(--ligne); }
+  .ra-moments { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .ra-moments button { border: 1px solid var(--ligne); background: var(--carte2); color: var(--doux); border-radius: 12px; padding: 6px 2px; font-size: 13px;
+    display: flex; flex-direction: column; align-items: center; gap: 2px; white-space: nowrap; }
+  .ra-moments button.choisi { border-color: var(--accent); color: var(--texte); background: color-mix(in srgb, var(--accent) 25%, var(--carte2)); font-weight: 600; }
+  .ra-moments.petit button { padding: 6px 2px; font-size: 12px; }
+  .ra-groupe { display: flex; justify-content: space-between; align-items: baseline; margin: 16px 0 2px; font-weight: 700; }
   .r-semaine b { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--doux); }
   #flash { position: fixed; inset: 0; background: var(--vert); opacity: 0; pointer-events: none; z-index: 50; }
   #flash.on { animation: flash .45s ease-in-out 3; }

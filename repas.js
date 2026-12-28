@@ -77,7 +77,8 @@ export function texteRepas({ jour, poids }) {
   const auj = totaux(repasDu(jour)), { D, moy } = semaine(jour);
   if (!moy && !auj.kcal) return "";
   const L = [`Alimentation (estimée par Tony sur photos ou descriptions, ±20-25 %) : objectif ${(OBJECTIFS[r.objectif] || OBJECTIFS.masse).nom.toLowerCase()}${C ? `, cibles ${C.kcal} kcal, ${C.proteines} g de protéines, ${C.glucides} g de glucides, ${C.lipides} g de lipides` : ""}.`];
-  L.push(`Aujourd'hui jusqu'ici : ${auj.kcal} kcal, ${auj.proteines} g de protéines.`);
+  const parMoment = MOMENTS.map((m) => { const G = repasDu(jour).filter((x) => momentDe(x) === m.id && x.etat === "ok"); return G.length ? `${m.nom.toLowerCase()} ${totaux(G).kcal} kcal (${G.map((x) => x.plats.map((p) => p.nom).join(", ")).join(" ; ")})` : ""; }).filter(Boolean);
+  L.push(`Aujourd'hui jusqu'ici : ${auj.kcal} kcal, ${auj.proteines} g de protéines${parMoment.length ? ` — ${parMoment.join(" ; ")}` : ""}.`);
   if (moy) L.push(`Moyenne sur ${moy.jours} jour(s) notés des 7 derniers : ${moy.kcal} kcal, ${moy.proteines} g de protéines. Détail : ${D.filter((x) => x.n && x.j < jour).map((x) => `${x.j} ${x.kcal} kcal / ${x.proteines} g P`).join(" ; ")}.`);
   return L.join("\n");
 }
@@ -129,6 +130,16 @@ export function releverRepas({ jour, analyseur }) {
 
 // ───────────────────────── la page
 
+export const MOMENTS = [{ id: "petitdej", nom: "Petit-déj", icone: "☕" }, { id: "dejeuner", nom: "Déjeuner", icone: "🍽" },
+  { id: "collation", nom: "Collation", icone: "🍌" }, { id: "diner", nom: "Dîner", icone: "🌙" }];
+/** Le moment le plus probable à une heure « HH:MM » (maintenant par défaut). */
+export function momentDeLHeure(t = new Date().toTimeString().slice(0, 5)) {
+  return t < "10:30" ? "petitdej" : t < "15:00" ? "dejeuner" : t < "18:30" ? "collation" : "diner";
+}
+// Un repas noté avant les moments (v96) : rangé selon son heure.
+export const momentDe = (r) => (MOMENTS.some((m) => m.id === r.moment) ? r.moment : momentDeLHeure(r.t || "12:00"));
+let momentChoisi = null;
+
 let jourVu = null, ouvert = null, note = "", gererFav = false;
 if (typeof document !== "undefined") document.addEventListener("input", (e) => { if (e.target?.id === "repas-note") note = e.target.value; });
 
@@ -148,26 +159,39 @@ export function htmlRepas({ jour, jj, esc, poids, pesees, redessiner, notifier, 
       ${ligneMacro("protéines", T.proteines, C?.proteines, "g", "var(--accent)")}
       <div class="ra-petits">${ligneMacro("glucides", T.glucides, C?.glucides, "g", "#64d2ff")}${ligneMacro("lipides", T.lipides, C?.lipides, "g", "#ffd60a")}</div></div>
     ${C && j === jour && L.length ? `<div class="sous">${reste > 0 ? `Encore <b>${reste} kcal</b>` : `Cible atteinte (+${-reste} kcal)`}${resteP > 0 ? ` et <b>${resteP} g de protéines</b>` : ", protéines ✓"} pour aujourd'hui.</div>` : ""}`;
+  // Ajouter : le moment (deviné à l'heure, modifiable), les favoris, le champ, photo ou texte.
+  const m = momentChoisi || momentDeLHeure();
+  h += `<div class="ra-ajout"><div class="ra-moments">${MOMENTS.map((x) => `<button data-ra-moment="${x.id}" class="${x.id === m ? "choisi" : ""}"><span>${x.icone}</span>${x.nom}</button>`).join("")}</div>`;
   const F = favoris();
   if (F.length) h += `<div class="ra-favs">${F.map((f, i) => `<button data-ra-fav="${i}" class="${gererFav ? "gerer" : ""}">${gererFav ? "✕ " : "＋ "}${esc(f.nom)} <small>${f.kcal}</small></button>`).join("")}
       <button class="lien petit" data-ra="gerer">${gererFav ? "Fini" : "Gérer"}</button></div>`;
-  for (const x of L) {
-    const titre = x.etat === "ok" ? x.plats.map((p) => p.nom).join(", ") : x.etat === "echec" ? "estimation impossible" : enCours.has(x.id) || !x.numero ? "Tony estime…" : "en attente du Mac…";
-    h += `<button class="r-repas ${x.etat !== "ok" ? "attente" : ""}" data-ra-repas="${esc(x.id)}"><span class="r-t">${esc(x.t || "")}</span>
-      <span class="r-nom">${esc(titre)}${x.note ? `<span class="sous">« ${esc(x.note)} »</span>` : ""}</span>
-      <span class="r-k">${x.etat === "ok" ? `<b>${x.kcal}</b> kcal<br><span class="sous">${x.proteines} g P</span>` : ""}</span></button>`;
-    if (ouvert === x.id) {
-      h += `<div class="r-detail">${(x.plats || []).map((p) => `<div class="r-plat"><span>${esc(p.nom)} <span class="sous">${esc(p.portion || "")}</span></span>
-          <span>${p.kcal} kcal · ${p.proteines} P · ${p.glucides} G · ${p.lipides} L</span></div>`).join("")}
-        ${x.remarque ? `<div class="sous">${esc(x.remarque)}${x.confiance ? ` Confiance : ${esc(x.confiance)}.` : ""}</div>` : ""}
-        <div class="ra-actions">${x.etat === "ok" ? `<button class="lien petit" data-ra-favori="${esc(x.id)}">★ En favori</button>` : `<button class="lien petit" data-ra-reessai="${esc(x.id)}">Réessayer</button>`}
-        <button class="lien petit" data-ra-retirer="${esc(x.id)}">Retirer</button></div></div>`;
+  h += `<input id="repas-note" value="${esc(note)}" placeholder="riz poulet, ou 150 g poulet + 200 g riz…" autocomplete="off">
+    <div class="r-boutons"><button class="gros r-photo" data-ra="photo">📷 Photo</button><button class="gros secondaire r-photo" data-ra="texte">Ajouter le texte</button></div>
+    <div class="sous">Ajouté en <b>${MOMENTS.find((x) => x.id === m).nom.toLowerCase()}</b>. Sans quantités, Tony prend des portions moyennes ; avec les grammes, c'est plus juste.${analyseur ? "" : " <b>Tony n'est pas branché</b> (clé GitHub ou Claude dans Réglages) : les repas sont notés et seront estimés plus tard."}</div></div>`;
+
+  // Les repas du jour, par moment, avec le sous-total de chacun.
+  if (!L.length) h += `<div class="sous" style="margin-top:8px">Aucun repas noté${j === jour ? " aujourd'hui" : " ce jour-là"}.</div>`;
+  for (const mo of MOMENTS) {
+    const G = L.filter((x) => momentDe(x) === mo.id);
+    if (!G.length) continue;
+    const st = totaux(G);
+    h += `<div class="ra-groupe"><span>${mo.icone} ${mo.nom}</span><span class="sous">${st.kcal} kcal · ${st.proteines} g P</span></div>`;
+    for (const x of G) {
+      const titre = x.etat === "ok" ? x.plats.map((p) => p.nom).join(", ") : x.etat === "echec" ? "estimation impossible" : enCours.has(x.id) || !x.numero ? "Tony estime…" : "en attente du Mac…";
+      h += `<button class="r-repas ${x.etat !== "ok" ? "attente" : ""}" data-ra-repas="${esc(x.id)}"><span class="r-t">${esc(x.t || "")}</span>
+        <span class="r-nom">${esc(titre)}${x.note ? `<span class="sous">« ${esc(x.note)} »</span>` : ""}</span>
+        <span class="r-k">${x.etat === "ok" ? `<b>${x.kcal}</b> kcal<br><span class="sous">${x.proteines} g P</span>` : ""}</span></button>`;
+      if (ouvert === x.id) {
+        h += `<div class="r-detail">${(x.plats || []).map((p) => `<div class="r-plat"><span>${esc(p.nom)} <span class="sous">${esc(p.portion || "")}</span></span>
+            <span>${p.kcal} kcal · ${p.proteines} P · ${p.glucides} G · ${p.lipides} L</span></div>`).join("")}
+          ${x.remarque ? `<div class="sous">${esc(x.remarque)}${x.confiance ? ` Confiance : ${esc(x.confiance)}.` : ""}</div>` : ""}
+          <div class="ra-moments petit">${MOMENTS.map((y) => `<button data-ra-deplacer="${esc(x.id)}" data-vers="${y.id}" class="${y.id === mo.id ? "choisi" : ""}"><span>${y.icone}</span>${y.nom}</button>`).join("")}</div>
+          <div class="ra-actions">${x.etat === "ok" ? `<button class="lien petit" data-ra-favori="${esc(x.id)}">★ En favori</button>` : `<button class="lien petit" data-ra-reessai="${esc(x.id)}">Réessayer</button>`}
+          <button class="lien petit" data-ra-retirer="${esc(x.id)}">Retirer</button></div></div>`;
+      }
     }
   }
-  if (!L.length) h += `<div class="sous" style="margin-top:8px">Aucun repas noté${j === jour ? " aujourd'hui" : " ce jour-là"}.</div>`;
-  h += `<input id="repas-note" value="${esc(note)}" placeholder="150 g poulet, 200 g riz cuit, 1 c. huile…" autocomplete="off">
-    <div class="r-boutons"><button class="gros r-photo" data-ra="photo">📷 Photo</button><button class="gros secondaire r-photo" data-ra="texte">Ajouter le texte</button></div>
-    <div class="sous">Avec une photo, le texte sert de précision (« poulet 150 g, sauce à part »). Les quantités en grammes rendent l'estimation bien plus juste.${analyseur ? "" : " <b>Tony n'est pas branché</b> (clé GitHub ou Claude dans Réglages) : les repas sont notés et seront estimés plus tard."}</div></div>`;
+  h += `</div>`;
 
   // La semaine
   const { D, moy } = semaine(jour), max = Math.max(C?.kcal || 0, ...D.map((x) => x.kcal)) || 1;
@@ -198,6 +222,8 @@ export function clicRepas(t, { jour }) {
   const j = jourVu || jour, d = t.dataset;
   if (d.ra === "avant") { jourVu = decaler(j, -1); ouvert = null; rafraichir(); return true; }
   if (d.ra === "apres") { jourVu = j < jour ? decaler(j, 1) : jour; ouvert = null; rafraichir(); return true; }
+  if (d.raMoment) { momentChoisi = d.raMoment; rafraichir(); return true; }
+  if (d.raDeplacer) { maj(j, d.raDeplacer, { moment: d.vers }); rafraichir(); return true; }
   if (d.ra === "gerer") { gererFav = !gererFav; rafraichir(); return true; }
   if (d.ra === "texte") {
     const n = (document.getElementById("repas-note")?.value ?? note).trim();
@@ -210,7 +236,7 @@ export function clicRepas(t, { jour }) {
     if (!f) return true;
     if (gererFav) { F.splice(+d.raFav, 1); ecrireJSON(CLE_FAV, F); if (!F.length) gererFav = false; rafraichir(); return true; }
     const L = repasDu(j);
-    L.push({ id: nouvelId(), t: j === jour ? heure() : "", note: "", etat: "ok", favori: f.nom, plats: f.plats, kcal: f.kcal, proteines: f.proteines, glucides: f.glucides, lipides: f.lipides });
+    L.push({ id: nouvelId(), t: j === jour ? heure() : "", note: "", moment: momentChoisi || momentDeLHeure(), etat: "ok", favori: f.nom, plats: f.plats, kcal: f.kcal, proteines: f.proteines, glucides: f.glucides, lipides: f.lipides });
     garderJour(j, L); toast(`${f.nom} ajouté`); rafraichir(); return true;
   }
   if (d.raRepas) { ouvert = ouvert === d.raRepas ? null : d.raRepas; rafraichir(); return true; }
@@ -231,9 +257,9 @@ export function clicRepas(t, { jour }) {
 
 function ajouter(j, { note: n = "", photo = null }) {
   const id = nouvelId(), L = repasDu(j);
-  L.push({ id, t: j === jourApp ? heure() : "", note: n, etat: "attente", ...(photo ? { photo } : {}) });
+  L.push({ id, t: j === jourApp ? heure() : "", moment: momentChoisi || momentDeLHeure(), note: n, etat: "attente", ...(photo ? { photo } : {}) });
   if (!garderJour(j, L)) { toast("Mémoire du téléphone pleine : repas non noté"); return; }
-  note = ""; const champ = document.getElementById("repas-note"); if (champ) champ.value = "";
+  note = ""; momentChoisi = null; const champ = document.getElementById("repas-note"); if (champ) champ.value = "";
   rafraichir(); estimer(j, id);
 }
 

@@ -36,3 +36,9 @@ test("tendance du poids sur un mois", () => {
   assert.deepEqual(R.tendancePoids([["2026-11-28", 70], ["2026-12-10", 70.2], ["2026-12-28", 70.6]], "2026-12-28"), { kg: 0.6, jours: 30, parMois: 0.6 });
   assert.equal(R.tendancePoids([["2026-12-27", 70], ["2026-12-28", 70.6]], "2026-12-28"), null);
 });
+
+test("moments : devinés à l'heure, anciens repas rangés selon leur heure", () => {
+  assert.equal(R.momentDeLHeure("08:15"), "petitdej"); assert.equal(R.momentDeLHeure("12:40"), "dejeuner");
+  assert.equal(R.momentDeLHeure("16:30"), "collation"); assert.equal(R.momentDeLHeure("20:05"), "diner");
+  assert.equal(R.momentDe({ t: "19:30" }), "diner"); assert.equal(R.momentDe({ t: "19:30", moment: "collation" }), "collation");
+});
