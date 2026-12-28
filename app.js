@@ -19,7 +19,8 @@ import { lireExport, fusionner, resumeSante } from "./sante-import.js";
 import { releverBoite, lireProgrammeEnvoye, lirePhotosEnvoyees, lireSeancesEnvoyees, fermerTickets, DEPOT_SANTE } from "./boite-sante.js";
 import { deposerQuestion, attendreReponse } from "./tony-boite.js";
 import { profilDe } from "./analyse-mouvement.js";
-import { repondreTony, analyserSerie, MODELE_TONY, SYSTEME_PHOTOS, textePourClaude, versClaude } from "./coach.js";
+import { repondreTony, analyserSerie, MODELE_TONY, SYSTEME_PHOTOS, SYSTEME_REPAS, textePourClaude, versClaude } from "./coach.js";
+import { htmlRepas, clicRepas, releverRepas, texteRepas } from "./repas.js";
 import { htmlPhotos, clicPhotos, changementPhotos, importerSauvegarde, rechargerPhotos, texteBilans } from "./photos.js";
 
 // « autre » : une séance hors rotation (cardio, rattrapage…).
@@ -937,6 +938,8 @@ function dessinerPage(fond = false) {
   if (onglet === "progres") { app.innerHTML = progres(); return; }
   if (onglet === "sante") { app.innerHTML = sante(); return; }
   if (onglet === "tony") { app.innerHTML = ""; return; }   // le panneau #tony (majTony)
+  if (onglet === "repas") { app.innerHTML = htmlRepas({ jour, jj, esc, poids: poidsCorps() || reglages().poidsCorps || 0, pesees: pesees(), notifier: toast, analyseur: estimateurRepas(),
+    redessiner: () => { if (onglet === "repas") dessinerPage(true); } }); return; }
   if (onglet === "photos") { app.innerHTML = htmlPhotos({ redessiner: () => { if (onglet === "photos") dessiner(); }, esc, jj, md, avecTony: !!analyserPhotos() }); return; }
   const s = seanceDuJour();
   const p = prochaine();
@@ -2369,6 +2372,7 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest("[data-cle-coller]")) { collerCle($("#cle-collee").value); return; }
   if (Date.now() - sansClic < 450) return;
   if (ev.target.closest("#tony")) { clicTony(ev.target.closest("button")); return; }
+  if (onglet === "repas" && ev.target.closest("#app") && clicRepas(ev.target.closest("button"), { jour })) return;
   if (onglet === "photos" && ev.target.closest("#app") && clicPhotos(ev.target.closest("button"), { analyser: analyserPhotos(), md, toast, jour })) return;
   if (ev.target.closest("input, textarea, select")) return;   // un champ garde la main (et le clavier)
   const cal = ev.target.closest("[data-cal]");
@@ -2911,7 +2915,7 @@ document.addEventListener("touchend", (ev) => {
 // Un doigt glissé à l'horizontale passe à l'onglet voisin, dans l'ordre de la barre (vers la gauche : le suivant) ; au
 // bout, rien. Les glissements plus précis gardent la main : une série (ci-dessus), l'en-tête de la vue Exercice
 // (exercice suivant), une rangée qui défile encore de ce côté, un champ, une fenêtre ouverte.
-const ONGLETS = ["seance", "sante", "progres", "photos", "tony"];
+const ONGLETS = ["seance", "sante", "repas", "progres", "photos", "tony"];
 // Chaque onglet garde sa place : on le retrouve où on l'avait laissé (dessiner() y défile, la page une fois écrite).
 // L'onglet déjà ouvert, touché dans la barre, remonte en haut.
 const places = {};
@@ -4771,6 +4775,8 @@ function contexteDeTony() {
     const lignes = Object.entries(nv).filter(([, v]) => v).map(([n, v]) => `${n} : ${texteNote(v.note)}`);
     if (lignes.length) L.push("", `Niveaux de force estimés (barèmes strengthlevel, poids ${virgule(pc)} kg) : ${lignes.join(" ; ")}`);
   } catch {}
+  const rep = texteRepas({ jour, poids: poidsCorps() || reglages().poidsCorps || 0 });
+  if (rep) L.push("", rep);
   const bil = texteBilans(undefined, 2, 1200);
   if (bil) L.push("", bil.replace("Tes bilans photo précédents", "Bilans photo de Tony (onglet Photos)"));
   const rc = Object.entries(recup()).filter(([, f]) => f >= 0.25);
@@ -4919,6 +4925,17 @@ function contextePhotos(a, b, dates = [a, b]) {
     `Séances notées entre les deux : ${n}.`,
     `Programme : ${SEANCES.map((t) => `${t} : ${lireProgramme()[t].map((e) => e.nom).join(", ")}`).join(" | ")}`,
     texteBilans()].filter(Boolean).join("\n");
+}
+// L'estimation d'un repas (repas.js) : directe par l'API avec une clé Claude, sinon par le Mac (ticket « repas »,
+// privé : photo en commentaire, ticket supprimé par le Mac une fois que l'appli l'a lu et fermé).
+function estimateurRepas() {
+  if (cleClaude()) return { direct: async ({ message, images }) => (await analyserSerie({ cleApi: cleClaude(), exo: null, mesures: message, images, systeme: SYSTEME_REPAS })).texte };
+  if (cleGithub()) return {
+    deposer: ({ message, images }) => deposerQuestion({ cle: cleGithub(), uid: `${Date.now().toString(36)}-${nouvelId()}`, genre: "repas", titre: "repas", prive: true, images, message }),
+    relever: async (numero) => { try { return (await attendreReponse({ cle: cleGithub(), numero, delai: 0 })).texte; } catch (e) { if (e?.reseau) return null; throw e; } },
+    fermer: (numero) => fermerTickets({ cle: cleGithub(), numeros: [numero] }),
+  };
+  return null;
 }
 function analyserPhotos() {
   if (cleClaude()) return ({ avant, apres, images, dates }) => analyserSerie({ cleApi: cleClaude(), exo: null, mesures: contextePhotos(avant, apres, dates), images, systeme: SYSTEME_PHOTOS });
@@ -5143,11 +5160,12 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) {
   // suivrait partirait sur la veille (séance, rotation, plan de la montre). On recharge sur le nouveau jour.
   if (aujourdhui() !== jour) { location.reload(); return; }
   pontVisibleA = Date.now();
-  charger(true); relireMontre(); releverSante(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
+  charger(true); relireMontre(); releverSante(); releverRepas({ jour, analyseur: estimateurRepas() }); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
   if (pont) { pont.etat().then(lireNotifsPont).catch((e) => console.warn("état du pont non lu", e?.message));
     recevoirPont().then(etatPontOuverture); } } });
 if (minu) garder(); else programmerFinPont();
 releverSante();
+releverRepas({ jour, analyseur: estimateurRepas() });
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js");
   navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.montre) depuisMontre(e.data.montre); if (e.data?.montre || e.data?.journal) relireMontre(); });

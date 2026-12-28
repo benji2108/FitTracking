@@ -25,7 +25,7 @@ export function lireQuestion(corps) {
 /** Ce que reçoit Claude Code sur le Mac (les consignes de Tony passent à part, en prompt système). */
 export function promptDe(q, images = []) {
   const L = [];
-  if (q.genre === "analyse" || q.genre === "photos") {
+  if (q.genre === "analyse" || q.genre === "photos" || q.genre === "repas") {
     for (const [i, im] of images.entries()) L.push(`Image ${i + 1} (${im.legende}) : lis le fichier ${im.local}`);
     L.push("", q.message);
     return L.join("\n");
@@ -55,11 +55,11 @@ async function appel(f, url, o, cle) {
  * Dépose une question (et ses images) ; rend le numéro du ticket.
  * @param {{ cle, uid, genre: "tony"|"analyse", message, fil?, contexte?, seance?, images?: {legende, base64}[] }} q
  */
-export async function deposerQuestion({ cle, images = [], prive = false, depot = DEPOT_SANTE, fetch: f = globalThis.fetch, ...q }) {
+export async function deposerQuestion({ cle, images = [], prive = false, titre = "tony", depot = DEPOT_SANTE, fetch: f = globalThis.fetch, ...q }) {
   // prive (photos du corps) : les images vont en commentaires du ticket, que le Mac supprime en entier une fois lu ;
   // sinon en fichiers du dépôt (effacés, mais gardés dans l'historique git du dépôt privé).
   if (prive) {
-    const t = await appel(f, `${API}${depot}/issues`, { method: "POST", body: JSON.stringify({ title: `tony ${q.uid}`, body: corpsQuestion({ ...q, images: [], enCommentaires: images.map((im) => im.legende) }) }) }, cle);
+    const t = await appel(f, `${API}${depot}/issues`, { method: "POST", body: JSON.stringify({ title: `${titre} ${q.uid}`, body: corpsQuestion({ ...q, images: [], enCommentaires: images.map((im) => im.legende) }) }) }, cle);
     for (const [i, im] of images.entries())
       await appel(f, `${API}${depot}/issues/${t.number}/comments`, { method: "POST", body: JSON.stringify({ body: `<!-- image ${i + 1} -->\n${im.base64}` }) }, cle);
     return t.number;
@@ -70,7 +70,7 @@ export async function deposerQuestion({ cle, images = [], prive = false, depot =
     await appel(f, `${API}${depot}/contents/${chemin}`, { method: "PUT", body: JSON.stringify({ message: "tony : image de série", content: im.base64 }) }, cle);
     chemins.push({ legende: im.legende, chemin });
   }
-  const t = await appel(f, `${API}${depot}/issues`, { method: "POST", body: JSON.stringify({ title: `tony ${q.uid}`, body: corpsQuestion({ ...q, images: chemins }) }) }, cle);
+  const t = await appel(f, `${API}${depot}/issues`, { method: "POST", body: JSON.stringify({ title: `${titre} ${q.uid}`, body: corpsQuestion({ ...q, images: chemins }) }) }, cle);
   return t.number;
 }
 

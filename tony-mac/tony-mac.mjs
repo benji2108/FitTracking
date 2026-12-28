@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SYSTEME_TONY, SYSTEME_ANALYSE, SYSTEME_PHOTOS } from "../coach.js";
+import { SYSTEME_TONY, SYSTEME_ANALYSE, SYSTEME_PHOTOS, SYSTEME_REPAS } from "../coach.js";
 import { lireQuestion, MARQUE_REPONSE, promptDe } from "../tony-boite.js";
 
 const DEPOT = process.env.TONY_DEPOT || "benji2108/fittracking-sante";
@@ -22,7 +22,15 @@ const lancer = (cmd, args, { entree, cwd, delai = 240e3 } = {}) => new Promise((
 const gh = async (chemin, opts = []) => JSON.parse((await lancer("gh", ["api", ...opts, chemin])) || "null");
 const journal = (...x) => console.log(new Date().toISOString(), ...x);
 
+// Un repas (ticket « repas … ») : la réponse reste ouverte jusqu'à ce que l'appli la lise et ferme le ticket (le
+// téléphone peut être fermé quand le Mac répond) ; le ticket fermé est ensuite supprimé en entier (retrouverPhotos).
+const estRepas = (t) => /^repas\b/.test(t.title || "");
+async function dejaRepondu(n) {
+  const coms = (await gh(`repos/${DEPOT}/issues/${n}/comments?per_page=100`)) || [];
+  return coms.some((c) => String(c.body || "").startsWith(MARQUE_REPONSE));
+}
 async function repondre(ticket) {
+  if (estRepas(ticket) && (await dejaRepondu(ticket.number))) return;
   const q = lireQuestion(ticket.body);
   if (!q) { journal(`#${ticket.number} illisible, fermé`); await fermer(ticket.number, "Question illisible."); return; }
   const dossier = await mkdtemp(join(tmpdir(), "tony-"));
@@ -47,12 +55,13 @@ async function repondre(ticket) {
       images.push({ legende: im.legende, local });
       await gh(`repos/${DEPOT}/contents/${im.chemin}`, ["-X", "DELETE", "-f", `message=tony : image lue`, "-f", `sha=${f.sha}`]).catch(() => {});
     }
-    const systeme = q.genre === "photos" ? SYSTEME_PHOTOS : q.genre === "analyse" ? SYSTEME_ANALYSE : SYSTEME_TONY;
+    const systeme = estRepas(ticket) ? SYSTEME_REPAS : q.genre === "photos" ? SYSTEME_PHOTOS : q.genre === "analyse" ? SYSTEME_ANALYSE : SYSTEME_TONY;
     const sortie = await lancer("claude", ["-p", "--system-prompt", systeme, "--tools", images.length ? "Read" : "", "--allowedTools", "Read",
       "--no-session-persistence", "--safe-mode", "--strict-mcp-config", "--output-format", "text"], { entree: promptDe(q, images), cwd: dossier });
     const texte = sortie.trim();
     if (!texte) throw new Error("réponse vide");
     await gh(`repos/${DEPOT}/issues/${ticket.number}/comments`, ["-X", "POST", "-f", `body=${MARQUE_REPONSE}\n${texte}`]);
+    if (estRepas(ticket)) { journal(`#${ticket.number} repas estimé`); return; }
     await fermer(ticket.number);
     journal(`#${ticket.number} répondu (${texte.length} car.)`);
     if (q.enCommentaires?.length) aSupprimer.set(ticket.number, Date.now());
@@ -75,7 +84,7 @@ async function supprimerPhotos() {
 }
 async function retrouverPhotos() {
   const fermes = (await gh(`repos/${DEPOT}/issues?state=closed&per_page=50`).catch(() => [])) || [];
-  for (const t of fermes) if ((/^tony\b/.test(t.title) && lireQuestion(t.body)?.enCommentaires?.length) || /^photos-envoi\b/.test(t.title)) aSupprimer.set(t.number, Date.parse(t.closed_at) || 0);
+  for (const t of fermes) if ((/^tony\b/.test(t.title) && lireQuestion(t.body)?.enCommentaires?.length) || /^(photos-envoi|repas)\b/.test(t.title)) aSupprimer.set(t.number, Date.parse(t.closed_at) || 0);
 }
 // Les envois de photos vers l'appli (photos-envoi) : fermés par l'appli une fois importés, supprimés ici ensuite.
 let derniereRecherche = 0;
@@ -85,11 +94,12 @@ async function tour() {
   if (Date.now() - derniereRecherche > 5 * 60e3) { derniereRecherche = Date.now(); await retrouverPhotos(); }
   await supprimerPhotos();
   const tickets = (await gh(`repos/${DEPOT}/issues?state=open&sort=created&direction=asc&per_page=20`)) || [];
-  for (const t of tickets.filter((x) => !x.pull_request && /^tony\b/.test(x.title))) {
+  for (const t of tickets.filter((x) => !x.pull_request && /^(tony|repas)\b/.test(x.title))) {
     try { await repondre(t); essais.delete(t.number); }
     catch (e) {
       const n = (essais.get(t.number) || 0) + 1; essais.set(t.number, n);
       journal(`#${t.number} échec ${n} : ${e.message} ${e.errout || ""}`.trim());
+      if (n >= 3 && estRepas(t)) { await gh(`repos/${DEPOT}/issues/${t.number}/comments`, ["-X", "POST", "-f", `body=${MARQUE_REPONSE}\nEstimation impossible depuis le Mac.`]).catch(() => {}); essais.delete(t.number); continue; }
       if (n >= 3) { await fermer(t.number, `Tony n'a pas pu répondre depuis le Mac (${String(e.message).slice(0, 200)}).`).catch(() => {}); essais.delete(t.number); }
     }
   }

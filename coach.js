@@ -110,6 +110,12 @@ Si tes bilans précédents sont fournis, appuie-toi dessus : dis si les points f
 Prudence : lumière, posture, distance ou heure différentes changent beaucoup une photo ; signale-le quand c'est le cas plutôt que de conclure. Ne donne pas de pourcentage de masse grasse, ne commente pas l'apparence au-delà de la progression sportive, pas de jugement sur le corps. Si les photos ne permettent pas de juger, dis-le.
 Termine TOUJOURS par une dernière ligne, seule : HUMEUR: <neutre|content|sceptique|severe|repos> | <raison en quelques mots>`;
 
+export const SYSTEME_REPAS = `Tu es l'estimateur nutritionnel de FitTracking (coach Tony), en français.
+On te donne un repas : une photo et/ou une description (« 150 g poulet, 200 g riz cuit »). Estime chaque aliment visible ou cité : portion probable (en g ou en unités), calories, protéines, glucides, lipides, avec les valeurs nutritionnelles courantes (table Ciqual de l'ANSES quand tu la connais). Les quantités données par l'utilisateur priment sur ce que tu vois ; sans quantité, prends une portion habituelle d'un jeune homme sportif et dis-le dans la remarque. N'oublie pas l'huile de cuisson, les sauces et les boissons visibles.
+Réponds UNIQUEMENT par un objet JSON, sans texte autour, sans bloc de code :
+{"plats":[{"nom":"Riz blanc cuit","portion":"200 g","kcal":260,"proteines":5,"glucides":56,"lipides":1}],"confiance":"bonne|moyenne|faible","remarque":"une phrase courte : hypothèse faite, ou conseil protéines si le repas en manque"}
+Nombres entiers. Si l'image ne montre pas de nourriture, renvoie {"plats":[],"confiance":"faible","remarque":"pas de repas reconnu"}.`;
+
 /**
  * Tony analyse une série filmée : quelques images (JPEG en base64) et les mesures de l'appli.
  * Mêmes erreurs que repondreTony.

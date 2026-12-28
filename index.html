@@ -415,6 +415,15 @@
   .r-semaine i { width: 100%; border-radius: 4px; background: var(--vert); opacity: .8; }
   .r-semaine i.vide { background: var(--ligne); }
   .r-semaine span { font-size: 11px; color: var(--doux); }
+  .ra-jour { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .ra-jour button { width: 44px; height: 36px; border-radius: 10px; border: 0; background: var(--carte2); color: var(--texte); font-size: 20px; }
+  .ra-jour button:disabled { opacity: .3; }
+  .ra-petits { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; font-size: 14px; }
+  .ra-favs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; align-items: center; }
+  .ra-favs button:not(.lien) { border: 1px solid var(--ligne); background: var(--carte2); color: var(--texte); border-radius: 16px; padding: 6px 10px; font-size: 14px; }
+  .ra-favs button.gerer { border-color: var(--rouge); }
+  .ra-favs small { color: var(--doux); }
+  .ra-actions { display: flex; gap: 8px; }
   .r-semaine b { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--doux); }
   #flash { position: fixed; inset: 0; background: var(--vert); opacity: 0; pointer-events: none; z-index: 50; }
   #flash.on { animation: flash .45s ease-in-out 3; }
@@ -993,7 +1002,7 @@
   <div class="t-saisie"><textarea id="t-texte" rows="1" maxlength="4000" placeholder="Écris à Tony…" aria-label="Message à Tony"></textarea>
     <button type="button" id="t-envoyer" data-tony-envoyer aria-label="Envoyer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
 </section>
-<div class="onglets"><button data-onglet="seance" class="choisi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg><span>Séance</span></button><button data-onglet="sante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg><span>Santé</span></button><button data-onglet="progres"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8M15 7h5v5"/></svg><span>Progrès</span></button><button data-onglet="photos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Photos</span></button><button data-onglet="tony" id="o-tony"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.6A7.5 7.5 0 1 1 20 12z"/></svg><span>Tony</span></button></div>
+<div class="onglets"><button data-onglet="seance" class="choisi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12"/></svg><span>Séance</span></button><button data-onglet="sante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg><span>Santé</span></button><button data-onglet="repas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2 1.5-3 4-3 7v4h3"/></svg><span>Repas</span></button><button data-onglet="progres"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17l5-5 4 3 7-8M15 7h5v5"/></svg><span>Progrès</span></button><button data-onglet="photos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>Photos</span></button><button data-onglet="tony" id="o-tony"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.6A7.5 7.5 0 1 1 20 12z"/></svg><span>Tony</span></button></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>
