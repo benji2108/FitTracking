@@ -21,7 +21,8 @@ import { releverBoite, lireProgrammeEnvoye, lirePhotosEnvoyees, lireSeancesEnvoy
 import { deposerQuestion, attendreReponse } from "./tony-boite.js";
 import { profilDe } from "./analyse-mouvement.js";
 import { repondreTony, analyserSerie, MODELE_TONY, SYSTEME_PHOTOS, SYSTEME_REPAS, textePourClaude, versClaude } from "./coach.js";
-import { htmlRepas, clicRepas, releverRepas, texteRepas } from "./repas.js";
+import { htmlRepas, clicRepas, releverRepas, texteRepas, repasDu, totaux, cibles as ciblesRepas } from "./repas.js";
+import { semaineBilan, statsSemaine, demandeBilan } from "./bilan.js";
 import { htmlPhotos, clicPhotos, changementPhotos, importerSauvegarde, rechargerPhotos, texteBilans } from "./photos.js";
 
 // « autre » : une séance hors rotation (cardio, rattrapage…).
@@ -936,7 +937,7 @@ function dessinerPage(fond = false) {
     return;
   }
   document.querySelectorAll("[data-onglet]").forEach((b) => b.classList.toggle("choisi", b.dataset.onglet === onglet));
-  if (onglet === "progres") { app.innerHTML = progres(); return; }
+  if (onglet === "progres") { app.innerHTML = carteBilanSemaine() + progres(); return; }
   if (onglet === "sante") { app.innerHTML = sante(); return; }
   if (onglet === "tony") { app.innerHTML = ""; return; }   // le panneau #tony (majTony)
   if (onglet === "repas") { app.innerHTML = htmlRepas({ jour, jj, esc, poids: poidsCorps() || reglages().poidsCorps || 0, pesees: pesees(), notifier: toast, analyseur: estimateurRepas(),
@@ -959,6 +960,9 @@ function dessinerPage(fond = false) {
   } else if (p === "repos") {
     h += `<div class="carte conseil"><b>Repos selon la rotation</b>Posture et étirements sur le tapis.</div>`;
   }
+  { const b = lireBilansSemaine()[0];
+    if (b && lire("carnet:bilan-lu", "") !== b.semaine) h += `<div class="carte conseil modere"><b>📊 Ton bilan de la semaine est prêt</b>Tony a fait le point sur ta semaine du ${jj(b.semaine)} au ${jj(b.dimanche)}.
+      <div class="actions"><button data-onglet="progres">Lire le bilan</button></div></div>`; }
   // Séance terminée : dit en haut de la Liste (la carte du bas, sous tous les exercices, ne se voyait qu'en défilant).
   if (s.fin) h += `<div class="carte fin-seance"><b>Séance terminée</b> <span class="sous">à ${new Date(s.fin).toTimeString().slice(0, 5)} </span>
     <div class="actions"><button data-reprendre>Reprendre</button>${s.exos.some((e) => e.series?.length) ? `<button data-voir-bilan>Voir le bilan</button>` : ""}</div></div>`;
@@ -2405,6 +2409,8 @@ document.addEventListener("click", (ev) => {
     ouvrirSoin(t.dataset.soin); return;
   } else if (t.hasAttribute("data-conseil")) {
     conseilOuvert = !conseilOuvert;
+  } else if (t.hasAttribute("data-bilan-refaire")) {
+    bilanDuDimanche(true); return;
   } else if (t.dataset.onglet) {
     allerOnglet(t.dataset.onglet);
   } else if (t.hasAttribute("data-sante-relever")) {
@@ -4933,6 +4939,55 @@ function contextePhotos(a, b, dates = [a, b]) {
     `Programme : ${SEANCES.map((t) => `${t} : ${lireProgramme()[t].map((e) => e.nom).join(", ")}`).join(" | ")}`,
     texteBilans()].filter(Boolean).join("\n");
 }
+// Le bilan du dimanche (bilan.js) : à partir du dimanche 18 h, la première ouverture demande à Tony le bilan de la
+// semaine (par l'API avec une clé Claude, sinon par le Mac). Le ticket déposé est gardé (carnet:bilan-attente) : si le
+// Mac dort, l'appli reprend l'attente à l'ouverture suivante sans reposer la question.
+const lireBilansSemaine = () => lire("carnet:bilans-semaine", []);
+let bilanEnCours = false, bilanErreur = "";
+async function bilanDuDimanche(refaire = false) {
+  if (bilanEnCours || (!cleClaude() && !cleGithub())) return;
+  const { lundi, dimanche } = semaineBilan();
+  const B = lireBilansSemaine();
+  if (!refaire && B.some((b) => b.semaine === lundi)) return;
+  let att = lire("carnet:bilan-attente", null);
+  if (att && (att.semaine !== lundi || refaire)) att = null;
+  bilanEnCours = true; bilanErreur = ""; if (onglet === "progres") dessiner();
+  try {
+    const r = reglages(), poids = poidsCorps() || r.poidsCorps || 0;
+    const message = demandeBilan(statsSemaine({ lundi, seances: toutesSeances(), jours: ctx?.jours || [], pesees: pesees(),
+      repasDuJour: (j) => { const L = repasDu(j).filter((x) => x.etat === "ok"); return { ...totaux(L), n: L.length }; },
+      cibles: poids ? ciblesRepas({ poids, objectif: r.objectif, ajust: r.kcalAjust }) : null, rotation: rotationValide(r.rotation) }));
+    let texte;
+    if (cleClaude()) texte = (await repondreTony({ cleApi: cleClaude(), fil: [], message, contexte: contexteDeTony(), seance: "" })).texte;
+    else {
+      if (!att) {
+        att = { semaine: lundi, numero: await deposerQuestion({ cle: cleGithub(), uid: `bilan-${lundi}-${nouvelId()}`, genre: "tony", message, fil: [], contexte: contexteDeTony(), seance: "" }) };
+        ecrire("carnet:bilan-attente", att);
+      }
+      texte = (await attendreReponse({ cle: cleGithub(), numero: att.numero, delai: 240e3 })).texte;
+    }
+    ecrire("carnet:bilans-semaine", [{ semaine: lundi, dimanche, texte, le: new Date().toISOString() }, ...B.filter((b) => b.semaine !== lundi)].slice(0, 12));
+    localStorage.removeItem("carnet:bilan-attente");
+    if (onglet !== "progres") toast("📊 Ton bilan de la semaine est prêt");
+  } catch (e) {
+    console.warn("bilan", e.message);
+    bilanErreur = e.reseau ? "ton Mac n'a pas encore répondu, je réessaie à la prochaine ouverture" : e.message;
+  } finally { bilanEnCours = false; dessiner(); }
+}
+function carteBilanSemaine() {
+  const B = lireBilansSemaine(), b = B[0];
+  if (b) ecrire("carnet:bilan-lu", b.semaine);
+  let h = "";
+  if (bilanEnCours) h += `<div class="carte conseil"><b>📊 Bilan de la semaine</b>Tony prépare ton bilan…</div>`;
+  if (b) h += `<div class="carte conseil modere"><div class="mot-tete"><img src="${esc(visageTony(null).image)}" alt="" width="36" height="36"><b>Bilan de la semaine du ${jj(b.semaine)} au ${jj(b.dimanche)}</b></div>
+    <div class="mot-texte">${md(b.texte)}</div>
+    ${B.length > 1 ? `<details class="pause"><summary>Bilans précédents</summary>${B.slice(1).map((x) => `<details class="pause"><summary>Semaine du ${jj(x.semaine)}</summary>${md(x.texte)}</details>`).join("")}</details>` : ""}
+    ${bilanEnCours ? "" : `<div class="actions"><button data-bilan-refaire>Refaire le bilan</button></div>`}</div>`;
+  else if (!bilanEnCours && (cleClaude() || cleGithub())) h += `<div class="carte sous">📊 Chaque dimanche à partir de 18 h, Tony fait le bilan de ta semaine ici.${bilanErreur ? ` <b>${esc(bilanErreur)}.</b>` : ""}
+    <div class="actions"><button data-bilan-refaire>Faire le bilan maintenant</button></div></div>`;
+  if (b && bilanErreur && !bilanEnCours) h += `<div class="carte sous">Bilan : ${esc(bilanErreur)}.</div>`;
+  return h;
+}
 // L'estimation d'un repas (repas.js) : directe par l'API avec une clé Claude, sinon par le Mac (ticket « repas »,
 // privé : photo en commentaire, ticket supprimé par le Mac une fois que l'appli l'a lu et fermé).
 function estimateurRepas() {
@@ -5167,12 +5222,13 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) {
   // suivrait partirait sur la veille (séance, rotation, plan de la montre). On recharge sur le nouveau jour.
   if (aujourdhui() !== jour) { location.reload(); return; }
   pontVisibleA = Date.now();
-  charger(true); relireMontre(); releverSante(); releverRepas({ jour, analyseur: estimateurRepas() }); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
+  charger(true); relireMontre(); releverSante(); releverRepas({ jour, analyseur: estimateurRepas() }); bilanDuDimanche(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
   if (pont) { pont.etat().then(lireNotifsPont).catch((e) => console.warn("état du pont non lu", e?.message));
     recevoirPont().then(etatPontOuverture); } } });
 if (minu) garder(); else programmerFinPont();
 releverSante();
 releverRepas({ jour, analyseur: estimateurRepas() });
+setTimeout(() => bilanDuDimanche(), 3000);   // après le premier relevé santé
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js");
   navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.montre) depuisMontre(e.data.montre); if (e.data?.montre || e.data?.journal) relireMontre(); });
