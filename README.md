@@ -42,11 +42,12 @@ standard de l'API.
 
 ```sh
 python3 -m http.server 8000      # puis http://localhost:8000
-node --test test/*.test.mjs      # 487 tests (banc : test/banc.mjs)
+node --test test/*.test.mjs      # 549 tests (banc : test/banc.mjs)
 ```
 
 - `local.js` : catalogue d'exercices, programme par défaut, construction du contexte (ce que poussait le PC de Bruce).
 - `sante-import.js` : lecture du texte du raccourci, résumé par jour, repères (FC 30 j, VFC habituelle, dette, régularité).
+- `fusion.js` : réunit deux versions de la séance du jour quand le carnet est ouvert dans deux onglets (repris de Bruce).
 - `analyse-mouvement.js` : comptage, amplitude, défauts et perte de vitesse à partir des repères du corps (testé sans
   caméra) ; `video.js` : l'écran caméra. `vendor/mediapipe/` : MediaPipe Tasks Vision 1.5.0 et le modèle
   pose_landmarker_lite (Apache 2.0), gardés à part par le service worker.

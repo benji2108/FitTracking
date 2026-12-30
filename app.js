@@ -14,6 +14,7 @@ import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.
 import { texteForme } from "./forme.js";
 import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
 import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
+import { reunirSeances, pareil } from "./fusion.js";
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
 import { construireContexte, rotationValide, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
 import { lireExport, fusionner, resumeSante } from "./sante-import.js";
@@ -284,6 +285,9 @@ const HALTERES = new Set();
 const reserveVisee = (reps) => (reps <= 8 ? 2 : 1);
 // Le moins de répétitions visées après une hausse : 75 % du schéma, arrondi (4×6 → 5, 3×12 → 9).
 const reprise = (reps) => Math.max(1, Math.trunc(reps * 0.75 + 0.5));
+// Plus de 14 jours sans cet exercice : on reprend 10 % plus bas (un cran au moins) et une série de moins (audit de Bruce, v85).
+const PAUSE_JOURS = 14;
+const joursDepuis = (j) => Math.round((Date.parse(jour) - Date.parse(j)) / 864e5);
 function plafondDe(nom) {
   const n = nom.toLowerCase();
   for (const [mot, c] of Object.entries(PLAFONDS)) if (n.includes(mot)) return c;
@@ -304,7 +308,7 @@ function capacite(series, rir, haut) {
 
 function cible(der, nom) {
   // La prochaine fois, d'après la dernière : { sens, texte, c (charge à pré-remplir), rs (répétitions par série) }.
-  // sens : monte, garde, baisse, decharge, pdc. Le PC d'abord : carnet-sync pousse la prescription de herdr-sante
+  // sens : monte, garde, baisse, decharge, reprise, pdc. Le PC d'abord : carnet-sync pousse la prescription de herdr-sante
   // pour la dernière séance qu'il connaît (ctx.historique[nom].prescription) ; une séance plus récente, faite ici
   // et pas encore repassée par le PC, est calculée sur place par la même règle.
   const series = der.series;
@@ -312,12 +316,13 @@ function cible(der, nom) {
   const charges = series.map((s) => s[0]).filter((c) => c != null);
   if (!charges.length) return null;
   const rendu = (sens, c, rs, texte) => ({ sens, texte, c, rs, r: Math.min(...rs),
-    monte: sens === "monte", decharge: sens === "decharge" || sens === "baisse" });
+    monte: sens === "monte", decharge: ["decharge", "baisse", "reprise"].includes(sens) });
   const h = histDe(nom, der.jour);
   // La prescription du PC ne vaut que pour les séries qu'il a jugées : passé en cours de séance, il n'en a vu qu'une
   // partie (« vise 4 séries (2 la dernière fois) » après une séance finie à 4).
   const duPC = h?.jour === der.jour && JSON.stringify(h.series) === JSON.stringify(der.series);
-  const p = duPC ? h.prescription : null;
+  const arret = joursDepuis(der.jour), pause = arret > PAUSE_JOURS;
+  const p = duPC && (!pause || h.prescription?.sens === "reprise") ? h.prescription : null;   // écrite avant que la pause soit longue
   if (p?.rs?.length && p.c != null) return rendu(p.sens, p.c, p.rs, h.cible || "");
   const haut = Math.max(...charges);
   const aHaut = series.filter((s) => s[0] === haut).map((s) => s[1]);
@@ -336,12 +341,17 @@ function cible(der, nom) {
   }
   // Trois séances sans progrès : décharge à −10 %, signalée par le PC (il voit tout l'historique), tant
   // qu'aucune séance plus récente ne l'a suivie.
-  if (h?.stagne && h.decharge && duPC)
+  if (h?.stagne && h.decharge && duPC && !pause)
     return rendu("decharge", h.decharge, fois(R), `rien de gagné en 3 séances → décharge : ${kg(h.decharge)} kg, ${S}×${R} sans forcer, puis on remonte`);
   const T = reserveVisee(R), pas = pasDe(nom, der.jour >= jour), maxi = plafondDe(nom);
   const { cap, facile, meilleure } = capacite(series, der.rir, haut);
   const ideal = cap ? cap / (1 + (R + T) / 30) : null;
   let k = cap ? Math.trunc((ideal - haut) / pas + (ideal >= haut ? 0.5 : -0.5)) : 0;   // crans, au plus proche
+  if (pause) {
+    const c = Math.max(pas, haut - Math.max(1, Math.round(haut * 0.1 / pas), -k) * pas), nb = Math.max(1, S - 1);
+    const n = cap ? Math.max(reprise(R), Math.min(R, Math.trunc(30 * (cap / c - 1) - T))) : R;
+    if (c < haut) return rendu("reprise", c, Array(nb).fill(n), `${arret} jours sans cet exercice → reprise en douceur : ${kg(c)} kg, ${nb}×${n}`);
+  }
   const tenu = aHaut.length >= S && Math.min(...aHaut) >= R;
   const allegee = series.slice(series.findIndex((x) => x[0] === haut)).some((x) => x[0] != null && x[0] < haut);
   let pourquoi = "";
@@ -452,15 +462,16 @@ function lignesDe(nom) {
   st.echEdits ||= {}; st.ech ||= 0;
   const mode = mesureDe(nom);
   const sc = schemaDe(nom);
-  const n = sc.series;
+  let n = sc.series;
   // Sans historique, aucune charge proposée (c: null, « ? ») : elle est à choisir avant la première série.
   // Une charge de départ donnée dans le programme (sc.charge) est proposée la première fois.
   const ci = der ? cible(der, nom) : mode === "charge" ? { sens: "premiere", c: sc.charge ?? null, r: sc.reps, rs: Array(n).fill(sc.reps),
     texte: sc.charge != null ? `départ : ${virgule(sc.charge)} kg pour ${sc.reps}${sc.repsMax ? `–${sc.repsMax}` : ""} répétitions à 2-3 en réserve`
       : `première fois : prends une charge pour ~${sc.reps} répétitions à 2-3 en réserve` } : null;
+  if (ci?.sens === "reprise") n = ci.rs.length;   // après une longue pause, une série de moins
   const pas = pasDe(nom);
   // Après la première série faite (sa réserve notée), les suivantes prennent la charge de l'autorégulation.
-  const auto = mode === "charge" && faites.length === 1 ? autoregulation(nom, faites[0], ci?.rs?.[0] ?? sc.reps, pas, ci?.sens === "decharge") : null;
+  const auto = mode === "charge" && faites.length === 1 ? autoregulation(nom, faites[0], ci?.rs?.[0] ?? sc.reps, pas, ["decharge", "reprise"].includes(ci?.sens)) : null;
   // Une ligne prévue reprend la charge travaillée, mais vise toujours les répétitions de la cible
   // pour son rang (ci.rs[k] : « vise 8, 8, 6 » donne 8, 8, 6 ; sc.reps sans cible), jamais celles
   // d'une série ratée : rater 6 au lieu de 8 ne doit pas faire proposer 6 aux séries suivantes, et la
@@ -665,10 +676,38 @@ function typeReel(d) {
 // L'heure de modification d'une séance, strictement croissante : deux écritures dans la même milliseconde (un lot
 // de gestes de la montre) ne portent jamais le même maj, que le PC et envoyerEnMemoire comparent.
 function horodater(d) { d.maj = new Date(Math.max(Date.now(), (Date.parse(d.maj) || 0) + 1)).toISOString(); }
+// Deux onglets du même navigateur partagent le stockage, pas la séance en mémoire : l'onglet resté en arrière écrivait sa
+// vieille copie par-dessus celle de l'autre. docVu : la séance telle que cet onglet l'a lue ou écrite en dernier. Si le
+// stockage en a une autre, elle est réunie à celle d'ici (fusion.js) : au retour à l'écran (charger), dès que l'autre
+// onglet écrit (« storage »), et avant toute écriture (sauver).
+let docVu = doc && JSON.parse(JSON.stringify(doc));
+function retenirVu() { docVu = JSON.parse(JSON.stringify(doc)); }
+// Remplace la séance du jour en mémoire : les questions de réserve en cours suivent leur série.
+function changerDoc(neuf) {
+  const series = ["effort", "effortAvant"].map((c) => [c, minu?.[c], serieDEffort(minu?.[c])]);
+  doc = neuf;
+  for (const [c, ef, x] of series) {
+    if (!x) continue;
+    const i = doc.exos.find((e) => e.nom === ef.nom)?.series?.findIndex((y) => y.t === x.t && pareil(y, x)) ?? -1;
+    if (i >= 0) ef.i = i; else delete minu[c];
+  }
+  if (minu && series.some(([, , x]) => x)) garder();
+  choisie = null;
+}
+function rattraperOnglet() {
+  const ecrit = memoirePleine ? null : lire(`carnet:seance:${jour}`)?.doc;
+  if (!ecrit || ecrit.maj === docVu?.maj || ecrit.maj === doc?.maj) return false;
+  changerDoc(doc && !pareil(doc, docVu) ? reunirSeances(docVu, doc, ecrit) : ecrit);
+  docVu = JSON.parse(JSON.stringify(ecrit));
+  return true;
+}
+window.addEventListener("storage", (ev) => { if (ev.key === `carnet:seance:${jour}` && rattraperOnglet()) dessiner(true); });
 function sauver() {
+  rattraperOnglet();
   doc.type = typeReel(doc);
   horodater(doc);
   memoirePleine = !ecrireSeance(`carnet:seance:${jour}`, { doc, sale: true });
+  retenirVu();
   clearTimeout(envoi);
   envoi = setTimeout(synchroniser, 800);
   if (memoirePleine) direMemoirePleine(); else etat("attente", "à envoyer");
@@ -779,6 +818,7 @@ async function synchroniser() {
 // passe d'une appli à l'autre, et chaque retour retéléchargeait tout le contexte (~200 ko) sur le réseau de la salle.
 let chargement = Promise.resolve(), luServeur = false, luA = 0;
 async function charger(leger = false) {
+  if (rattraperOnglet()) dessiner(true);
   if (!(leger && luServeur && Date.now() - luA < 60000)) await (chargement = lireServeur());
   reveil++;
   synchroniser(); dessiner(true);
@@ -803,6 +843,7 @@ async function lireServeur() {
     if (serveur && !local?.sale && (!doc || (serveur.maj || "") > (doc.maj || ""))) {
       doc = serveur;
       ecrire(`carnet:seance:${jour}`, { doc, sale: false });
+      retenirVu();
     }
     // Le type proposé à l'ouverture venait du cache du téléphone : tant que rien n'est noté ni choisi, il suit
     // la rotation telle que le serveur la connaît (séance racontée au PC, premier lancement).
@@ -912,13 +953,15 @@ function avancement(s) {
   const faites = s.exos.reduce((a, e) => a + (e.series?.length || 0), 0);
   if (!faites) return { faites: 0, prevues: 0, duree: "" };
   const prevues = Math.max(faites, exosAffiches(s).reduce((t, nom) => { const { n, L } = lignesDe(nom); return t + Math.max(n, L.length); }, 0));
-  const ts = s.exos.flatMap((e) => [...(e.series || []), ...(e.ech || [])].map((x) => x.t)).filter(Boolean).sort();
+  const ts = s.exos.flatMap((e) => [...(e.series || []), ...(e.ech || [])].map((x) => x.t)).filter(Boolean);
   let duree = "";
   if (ts.length) {
-    const enMin = (t) => { const [a, b] = t.split(":").map(Number); return a * 60 + b; };
-    const n = new Date(s.fin ?? Date.now()), maint = n.getHours() * 60 + n.getMinutes();   // terminée : la durée ne bouge plus
-    const fin = jour === aujourdhui() && maint - enMin(ts[ts.length - 1]) < 20 ? maint : enMin(ts[ts.length - 1]);
-    duree = `${Math.max(0, fin - enMin(ts[0]))} min`;
+    // Passé minuit : les heures d'avant 6 h d'une séance commencée le soir (après 18 h) sont du lendemain.
+    const soir = ts.some((t) => t >= "18");
+    const enMin = (t) => { const [a, b] = t.split(":").map(Number); return a * 60 + b + (soir && a < 6 ? 1440 : 0); };
+    const n = new Date(s.fin ?? Date.now()), maint = enMin(n.toTimeString()), ms = ts.map(enMin);   // terminée : la durée ne bouge plus
+    const der = Math.max(...ms), fin = (s.fin || jour === aujourdhui() || soir) && maint >= der && maint - der < 20 ? maint : der;
+    duree = `${fin - Math.min(...ms)} min`;
   }
   return { faites, prevues, duree };
 }
@@ -1372,7 +1415,8 @@ const notePalier = (nv) => `<span class="palier" style="color:${COUL_PALIER[nv.p
 // Le niveau dans le détail d'un exercice : l'échelle des cinq paliers, puis ce qu'il faut faire pour le suivant.
 function blocNiveau(nom, nv) {
   const reps = schemaDe(nom).reps, pc = poidsCorps();
-  const pos = Math.min(100, Math.max(0, (nv.note - 1) / 4 * 100));
+  // Cinq cases égales : la note 2,8 (Novice) tombe dans la deuxième. 5, la note la plus haute, au milieu d'Élite.
+  const pos = nv.note >= 5 ? 90 : Math.min(100, Math.max(0, (nv.note - 1) / 5 * 100));
   const echelle = `<div class="echelle">${PALIERS.map((p, i) => `<i style="background:${DEGRADE_PALIER[i]}"></i>`).join("")}<b style="left:${pos.toFixed(1)}%"></b></div>
     <div class="echelle-noms">${PALIERS.map((p) => `<span>${p}</span>`).join("")}</div>`;
   let suite = "";
@@ -2274,7 +2318,7 @@ function partenaireEnRetard(nom) {
 }
 // Le partenaire n'a plus rien à enchaîner : ses séries sont faites, ou il est arrêté pour aujourd'hui (menu ⋯). Arrêté, il
 // était encore enchaîné : l'enchaînement tombait aussitôt, sans repos et sans demander la réserve (audit du 2026-12-10).
-const partenaireFini = (part) => (doc?.exos?.find((x) => x.nom === part)?.series?.length || 0) >= schemaDe(part).series || !resteSeries(part);
+const partenaireFini = (part) => (doc?.exos?.find((x) => x.nom === part)?.series?.length || 0) >= lignesDe(part).n || !resteSeries(part);
 // Ce qui suit la série que noterSerie vient de noter, sans aucun effet :
 // - { quoi: "superset", part } : le partenaire est encore en retard, on l'enchaîne sans repos ;
 // - { quoi: "fin", autre } : l'exercice est fini ; autre : un autre exercice affiché a encore des séries ;
@@ -2527,6 +2571,11 @@ document.addEventListener("click", (ev) => {
   animerGeste(t);
 });
 
+// Un champ de charge ou de répétitions touché est sélectionné en entier : taper 40 remplace 32,5 (cela donnait 3240,5). Au
+// « click » du toucher qui donne le doigt au champ, après que le navigateur a posé son curseur.
+let champNeuf = null;
+document.addEventListener("focusin", (ev) => { champNeuf = ev.target.dataset?.champ ? ev.target : null; if (champNeuf) ev.target.select?.(); });
+document.addEventListener("click", (ev) => { if (champNeuf && ev.target === champNeuf) { champNeuf.select?.(); champNeuf = null; } });
 document.addEventListener("change", (ev) => {
   if (changementPhotos(ev.target)) return;
   if (ev.target.dataset.champ) {
@@ -2536,7 +2585,10 @@ document.addEventListener("change", (ev) => {
     const row = ev.target.closest(".ls"), nom = row.dataset.nom, champ = ev.target.dataset.champ;
     const brut = ev.target.value.trim().replace(",", ".").toLowerCase();
     const v = champ === "c" && (brut === "" || brut === "pdc") ? 0 : parseFloat(brut);
-    if (Number.isFinite(v)) regler(nom, Number(row.dataset.ligne), !!row.dataset.ech, champ, v);
+    // Hors bornes : refusé et dit, l'ancienne valeur revient (3240,5 devenait 500 kg sans un mot).
+    const min = champ === "c" ? 0 : 1, max = champ === "c" ? 500 : mesureDe(nom) === "duree" ? 900 : 100;
+    if (Number.isFinite(v) && (v < min || v > max)) { ev.target.value = ev.target.defaultValue; toast(`${champ === "c" ? "Charge refusée" : "Refusé"} : entre ${min} et ${max}${champ === "c" ? " kg" : ""}`); }
+    else if (Number.isFinite(v)) regler(nom, Number(row.dataset.ligne), !!row.dataset.ech, champ, v);
     ev.target.blur();
     setTimeout(dessiner, 0);
   }
@@ -2916,6 +2968,10 @@ document.addEventListener("touchend", (ev) => {
     const { m, ...copie } = e.series[i];
     e.series.splice(i + 1, 0, { ...copie, t: new Date().toTimeString().slice(0, 8) });
     decaler(nom, i, 1);
+    // Les questions sur les séries d'après suivent leur série, comme quand une série est retirée (recalerEfforts).
+    let recale = false;
+    for (const c of ["effort", "effortAvant"]) if (minu?.[c]?.nom === nom && minu[c].i > i) { minu[c].i++; recale = true; }
+    if (recale) garder();
     toast(`Série ${serieTxt(nom, e.series[i].c, e.series[i].r)} recopiée`, false);
   }
   navigator.vibrate?.(25);
@@ -4100,7 +4156,7 @@ function clicMinuteur(ev) {
   if (a === "repos-seul") {   // débrancher le superset pour la séance et faire un repos normal
     const from = minu.ssFrom, partner = minu.nom;
     if (from && partner) couperSuperset(from, partner, true);
-    lancerRepos(from || partner, `${from || partner} · repos`, "");
+    reposDuPremier();   // la réserve de la série qui vient d'être faite reste demandée
     return envoyerPlanPont();   // ssOn a changé : bit superset et ordre des étapes (pas de dessiner() ici)
   }
   if (a === "repos2" || a === "repos1") {
@@ -4287,7 +4343,7 @@ const champValeur = (champ, l, mode) => champ === "c"
   ? `<input data-champ="c" inputmode="decimal" enterkeyhint="done" value="${l.c ? kg(l.c) : ""}" placeholder="${l.c == null ? "?" : "pdc"}" aria-label="charge en kg">`
   : `<input data-champ="r" inputmode="numeric" enterkeyhint="done" value="${l.r}" aria-label="${mode === "duree" ? "secondes" : "répétitions"}">`;
 // Un champ data-champ dans el a le doigt (clavier ouvert) : el n'est pas réécrit, la saisie serait perdue.
-const saisieDans = (el) => { const a = document.activeElement; return !!a?.dataset?.champ && !!el.contains(a); };
+const saisieDans = (el) => { const a = document.activeElement; return !!(a?.dataset?.champ || a?.id === "note-bilan") && !!el.contains(a); };
 
 // Les − / + de la prochaine série : .ls et data-ligne les branchent sur les mêmes gestes que la carte.
 function reglageGrand(nom) {
@@ -4737,9 +4793,14 @@ $("#grand").addEventListener("touchend", (ev) => {
 });
 
 // L'écran reste allumé pendant la séance (sinon il se verrouille entre deux séries).
-let verrou = null;
+// Une demande à la fois : deux appels rapprochés prenaient deux verrous, et le premier, perdu, gardait l'écran allumé
+// après la séance.
+let verrou = null, verrouDemande = false;
 async function ecranAllume() {
-  try { if (!verrou && "wakeLock" in navigator) { verrou = await navigator.wakeLock.request("screen"); verrou.addEventListener("release", () => (verrou = null)); } } catch {}
+  if (verrou || verrouDemande || !("wakeLock" in navigator)) return;
+  verrouDemande = true;
+  try { const v = verrou = await navigator.wakeLock.request("screen"); v.addEventListener("release", () => { if (verrou === v) verrou = null; }); } catch {}
+  verrouDemande = false;
 }
 
 // ───────────────────────────────────────── la discussion avec Coach Tony
