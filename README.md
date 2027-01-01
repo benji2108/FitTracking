@@ -42,7 +42,7 @@ standard de l'API.
 
 ```sh
 python3 -m http.server 8000      # puis http://localhost:8000
-node --test test/*.test.mjs      # 560 tests (banc : test/banc.mjs)
+node --test test/*.test.mjs      # 563 tests (banc : test/banc.mjs)
 ```
 
 - `local.js` : catalogue d'exercices, programme par défaut, construction du contexte (ce que poussait le PC de Bruce).
@@ -59,4 +59,4 @@ node --test test/*.test.mjs      # 560 tests (banc : test/banc.mjs)
 
 Le carnet de Bruce, dont presque tout le code de saisie, de progression et de suivi vient. Fiches : free-exercise-db
 (domaine public). Silhouette : MuscleMap (MIT, en tête de `corps.js`). Niveaux, carte et trophées : idées de RepLog.
-Détection du corps : MediaPipe (Apache 2.0). Police Sora (OFL, `polices/`).
+Détection du corps : MediaPipe (Apache 2.0). Police Bricolage Grotesque (OFL, `polices/`).

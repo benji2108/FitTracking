@@ -157,7 +157,7 @@ export function htmlRepas({ jour, jj, esc, poids, pesees, redessiner, notifier, 
       <button data-ra="apres" aria-label="jour d'après" ${j >= jour ? "disabled" : ""}>›</button></div>
     <div class="r-totaux">${ligneMacro("", T.kcal, C?.kcal, "kcal", C && T.kcal > C.kcal * 1.1 ? "var(--jaune)" : "var(--vert)")}
       ${ligneMacro("protéines", T.proteines, C?.proteines, "g", "var(--accent)")}
-      <div class="ra-petits">${ligneMacro("glucides", T.glucides, C?.glucides, "g", "#64d2ff")}${ligneMacro("lipides", T.lipides, C?.lipides, "g", "#ffd60a")}</div></div>
+      <div class="ra-petits">${ligneMacro("glucides", T.glucides, C?.glucides, "g", "var(--ciel)")}${ligneMacro("lipides", T.lipides, C?.lipides, "g", "var(--jaune)")}</div></div>
     ${C && j === jour && L.length ? `<div class="sous">${reste > 0 ? `Encore <b>${reste} kcal</b>` : `Cible atteinte (+${-reste} kcal)`}${resteP > 0 ? ` et <b>${resteP} g de protéines</b>` : ", protéines ✓"} pour aujourd'hui.</div>` : ""}`;
   // Ajouter : le moment (deviné à l'heure, modifiable), les favoris, le champ, photo ou texte.
   const m = momentChoisi || momentDeLHeure();

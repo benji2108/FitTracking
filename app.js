@@ -1111,9 +1111,12 @@ function dessinerPage(fond = false) {
     // Les échauffements prévus aussi (pointillé), comme dans la vue Exercice : ajoutés au menu ⋯ ou à la montre.
     const echF = (e?.ech || []).map((x) => `<span class="serie ech" data-ligne="0" data-nom="${esc(nom)}">é ${kg(x.c)}×${x.r}</span>`).join("")
       + W.filter((x) => !x.fait).map((x) => `<span class="prevue ech" data-ligne="0" data-nom="${esc(nom)}">é ${kg(x.c)}×${x.r}</span>`).join("");
-    if (L.length || echF) h += `<div class="series">${echF}${L.map((l) => l.fait
-      ? `<span class="serie" data-ligne="${l.k}" data-nom="${esc(nom)}">${serieTxt(nom, l.c, l.r)}${l.e != null ? `<small>@${l.e}</small>` : ""}</span>`
-      : `<span class="prevue" data-ligne="${l.k}" data-nom="${esc(nom)}">${serieTxt(nom, l.c, l.r)}</span>`).join("")}</div>`;
+    // Une seule charge pour toutes les séries : dite une fois, en grand ; sinon chaque case garde la sienne.
+    const c0 = L[0]?.c, uni = c0 > 0 && mesureDe(nom) === "charge" && L.every((l) => l.c === c0);
+    const caseTxt = (l) => (uni ? String(l.r) : serieTxt(nom, l.c, l.r));
+    if (L.length || echF) h += `<div class="series">${uni ? `<b class="e-charge ${!faites.length && ci?.monte ? "monte" : !faites.length && ci?.decharge ? "decharge" : ""}">${kg(c0)}<small>kg</small></b>` : ""}${echF}${L.map((l) => l.fait
+      ? `<span class="serie" data-ligne="${l.k}" data-nom="${esc(nom)}">${caseTxt(l)}${l.e != null ? `<small>@${l.e}</small>` : ""}</span>`
+      : `<span class="prevue" data-ligne="${l.k}" data-nom="${esc(nom)}">${caseTxt(l)}</span>`).join("")}</div>`;
     h += `</div>`;
   }
   if (faitesTot) h += `<p class="sous astuce">Glisser une série faite : vers la gauche pour la retirer, vers la droite pour la recopier.</p>`;
@@ -1277,7 +1280,7 @@ function courbe(titre, points, { fmt = (v) => String(Math.round(v)), refs = [], 
   const X = (d) => G + (new Date(d) - debut) / ((fin - debut) || 1) * (W - G - 6);
   const Y = (v) => 6 + (hi - v) / (hi - lo) * (H - 22);
   let svg = `<svg viewBox="0 0 ${W} ${H}">`;
-  if (bande) svg += `<rect x="${G}" y="${Y(bande[1])}" width="${W - G - 6}" height="${Y(bande[0]) - Y(bande[1])}" fill="rgba(48,209,88,.12)"/>`;
+  if (bande) svg += `<rect x="${G}" y="${Y(bande[1])}" width="${W - G - 6}" height="${Y(bande[0]) - Y(bande[1])}" fill="color-mix(in srgb, var(--vert) 14%, transparent)"/>`;
   for (const r of refs) svg += `<line x1="${G}" x2="${W - 6}" y1="${Y(r)}" y2="${Y(r)}" stroke="var(--jaune)" stroke-dasharray="4 4" stroke-width="1"/>`;
   for (const v of [hi - m, (hi + lo) / 2, lo + m])
     svg += `<text x="${G - 4}" y="${Y(v) + 4}" fill="var(--doux)" font-size="10" text-anchor="end">${esc(fmt(v))}</text>`;
@@ -1623,7 +1626,7 @@ function progres() {
   let h = `<div class="tuiles">`
     + tuile("Semaines d'affilée", sr.n, "", `cette semaine ${sr.cette}/${SEMAINE_TENUE}`, sr.cette >= SEMAINE_TENUE ? "vert" : "")
     + tuile("Séances sur 30 jours", n30, "", jl != null ? `jambes il y a ${jl} j` : "")
-    + tuile("Séries cette semaine", sem[sem.length - 1][1], "", `moyenne des 4 d'avant : ${Math.round(moy4)}`)
+    + tuile("Séries cette semaine", sem[sem.length - 1][1], "", `moyenne des 4 d'avant : ${Math.round(moy4)}`)
     + (retenus.length ? tuile("Exercices en hausse", comptes.hausse, ` / ${retenus.length}`,
         [comptes.stagne ? `${comptes.stagne} stagne${comptes.stagne > 1 ? "nt" : ""}` : "", comptes.baisse ? `${comptes.baisse} en baisse` : ""].filter(Boolean).join(" · ") || "sur 4 semaines",
         comptes.stagne || comptes.baisse ? "jaune" : "vert") : "")
@@ -1722,10 +1725,10 @@ function carteCorps(lundi) {
   } else {
     const v = volume(lundi);
     // 10 séries par muscle et par semaine : le bas de la fourchette conseillée pour progresser.
-    for (const [g, n] of Object.entries(v)) couleurs[g] = n >= 10 ? "var(--vert)" : n >= 6 ? "rgba(48,209,88,.6)" : "rgba(48,209,88,.3)";
+    for (const [g, n] of Object.entries(v)) couleurs[g] = n >= 10 ? "var(--vert)" : n >= 6 ? "color-mix(in srgb, var(--vert) 70%, var(--carte2))" : "color-mix(in srgb, var(--vert) 42%, var(--carte2))";
     const tri = Object.entries(v).sort((a, b) => b[1] - a[1]);
     detail = tri.length ? tri.map(([g, n]) => `${esc(g)} ${nSeries(n)}`).join(" · ") + " · ½ par muscle secondaire" : "aucune série cette semaine";
-    legende = `<span><i style="background:rgba(48,209,88,.3)"></i>1-5</span><span><i style="background:rgba(48,209,88,.6)"></i>6-9</span>
+    legende = `<span><i style="background:color-mix(in srgb, var(--vert) 42%, var(--carte2))"></i>1-5</span><span><i style="background:color-mix(in srgb, var(--vert) 70%, var(--carte2))"></i>6-9</span>
       <span><i style="background:var(--vert)"></i>10 et plus</span><span><i style="background:var(--repos)"></i>0</span>`;
   }
   const titre = { recup: "Récupération", neglige: "Muscles négligés", niveau: "Niveau de force" }[modeCorps] || "Séries de la semaine";
@@ -1875,9 +1878,9 @@ function courbesBalance() {
   // Une courbe par mesure qui a au moins trois pesées : deux points ne disent rien d'une tendance.
   const serie = (i) => comp.filter((c) => c[i] != null).map((c) => [c[0], c[i]]);
   const o = (plus) => ({ relier: 60, jours: 365, ajuster: true, fmt: (v) => virgule(v), ...plus });
-  const cs = [["Masse grasse", 1, { couleur: "#ff9f0a", legende: "%, balance : la pente compte, pas le chiffre" }],
+  const cs = [["Masse grasse", 1, { couleur: "var(--jaune)", legende: "%, balance : la pente compte, pas le chiffre" }],
     ["Muscle squelettique", 2, { couleur: "var(--vert)", legende: "kg, balance" }],
-    ["Eau", 4, { couleur: "#64d2ff", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" }],
+    ["Eau", 4, { couleur: "var(--ciel)", legende: "% du poids, balance : bouge avec les repas, le sport, la créatine" }],
     ["Masse osseuse", 5, { couleur: "var(--ciel)", legende: "kg, balance" }],
     ["IMC", 6, { legende: "suit le poids ; ne distingue pas le muscle du gras" }]];
   const h = cs.filter(([, i]) => serie(i).length >= 3).map(([titre, i, plus]) => courbe(titre, serie(i), o(plus))).join("");
@@ -2241,7 +2244,7 @@ function sante() {
       ${r ? `<div class="sous">${r.ecart <= 30 ? "Horaires réguliers" : "Horaires irréguliers : vise la même heure chaque soir"} (${r.nuits} nuits).</div>` : ""}`;
     const n = dernier("sommeil");
     if (n) {
-      const ph = [["profond", "Profond", "#5e5ce6"], ["leger", "Léger", "#0a84ff"], ["paradoxal", "Paradoxal", "#64d2ff"], ["eveil", "Éveil", "#ff9f0a"]]
+      const ph = [["profond", "Profond", "#7d93e0"], ["leger", "Léger", "#5fb3d6"], ["paradoxal", "Paradoxal", "#b3e3ea"], ["eveil", "Éveil", "#f4d35e"]]
         .filter(([k]) => n[k]);
       const tot = ph.reduce((s, [k]) => s + n[k], 0) || 1;
       h += `<div class="carte"><div class="c-tete"><b>Nuit</b><span class="sous">${quand(n.j)}${n.couche ? ` · ${n.couche} → ${n.leve}` : ""}</span></div>
@@ -2263,7 +2266,7 @@ function sante() {
     // Le ressenti noté dans le panneau, 14 derniers jours.
     const res = Object.fromEntries((S.ressenti || []).map((x) => [x[0], x]));
     const jours14 = Array.from({ length: 14 }, (_, k) => new Date(new Date(jour) - (13 - k) * 864e5).toISOString().slice(0, 10));
-    const coul = (x) => (x == null ? "" : `background:${["#ff453a", "#ff9f0a", "#ffd60a", "#a4e05a", "#30d158"][x - 1]}`);
+    const coul = (x) => (x == null ? "" : `background:${["#ff8575", "#ffb060", "#f4d35e", "#bfdc80", "#7fdca4"][x - 1]}`);
     if (jours14.some((d) => res[d]?.slice(1, 4).some((x) => x != null))) h += `<div class="carte"><b>Ressenti</b> <span class="sous">14 jours, noté ici ou dans le panneau du PC</span><div class="ressenti">`
       + [["Énergie", 1], ["Humeur", 2], ["Motivation", 3]].map(([nom, i]) => {
         const vals = jours14.map((d) => res[d]?.[i] ?? null), notes = vals.filter((x) => x != null);
@@ -2297,11 +2300,11 @@ function sante() {
     // Le choix de la période après le poids et la balance (toujours sur un an, pesées trop rares pour 30 jours) : il
     // n'agit que sur les courbes de la montre, placées dessous.
     h += `<div class="periode">${[30, 90].map((p) => `<button data-periode="${p}" class="${p === periode ? "choisi" : ""}">${p} jours</button>`).join("")}</div>`;
-    h += courbe("Sommeil", pt("sommeil"), { ...o, refs: [C.sommeil], fmt: hm, couleur: "#5e5ce6", legende: "pointillés : ta cible" });
+    h += courbe("Sommeil", pt("sommeil"), { ...o, refs: [C.sommeil], fmt: hm, couleur: "#7d93e0", legende: "pointillés : ta cible" });
     h += courbe("VFC (nuit)", pt("vfc"), { ...o, bande: v?.vfc_bas ? [v.vfc_bas, v.vfc_haut] : null, couleur: "var(--vert)", legende: "ms, bande verte : ton habituel" });
     h += courbe("FC au repos", pt("fc"), { ...o, couleur: "var(--rouge)", legende: "bpm" });
-    if (J.some((x) => x.bb != null)) h += courbe("Body Battery (max du jour)", pt("bb"), { ...o, bas: 0, couleur: "#30d158", legende: "sur 100" });
-    if (J.some((x) => x.stress != null)) h += courbe("Stress moyen", pt("stress"), { ...o, bas: 0, couleur: "#ff9f0a", legende: "sur 100, plus bas = plus reposé" });
+    if (J.some((x) => x.bb != null)) h += courbe("Body Battery (max du jour)", pt("bb"), { ...o, bas: 0, couleur: "var(--vert)", legende: "sur 100" });
+    if (J.some((x) => x.stress != null)) h += courbe("Stress moyen", pt("stress"), { ...o, bas: 0, couleur: "var(--jaune)", legende: "sur 100, plus bas = plus reposé" });
     h += courbe("Pas", pt("pas"), { ...o, refs: [C.pas], bas: 0, fmt: (v) => (v >= 1000 ? `${virgule(v / 1000)}k` : String(Math.round(v))), couleur: "var(--accent)" });
     h += courbe("Heure de coucher", pt("coucher"), { ...o, fmt: (v) => { const t = Math.round(v) + 1080; return `${String(Math.floor(t / 60) % 24).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; },
       couleur: "var(--ciel)", legende: "plus c'est plat, plus c'est régulier" });
@@ -2579,6 +2582,10 @@ document.addEventListener("click", (ev) => {
     if (!changerType(t.dataset.type)) return;
   } else if (t.dataset.mesure) {
     ecrire(`carnet:mesure:${nom}`, t.dataset.mesure); delete saisie[nom];
+  } else if (t.dataset.regle) {
+    const row = t.closest(".ls");
+    regler(nom, Number(row.dataset.ligne), !!row.dataset.ech, "c", Number(t.dataset.regle));
+    navigator.vibrate?.(8);
   } else if (t.dataset.pm) {
     // Les − / + d'une ligne : la charge au pas de l'exercice, les répétitions une par une.
     const row = t.closest(".ls"), k = Number(row.dataset.ligne), ech = !!row.dataset.ech;
@@ -4409,12 +4416,22 @@ const champValeur = (champ, l, mode) => champ === "c"
 const saisieDans = (el) => { const a = document.activeElement; return !!(a?.dataset?.champ || a?.id === "note-bilan") && !!el.contains(a); };
 
 // Les − / + de la prochaine série : .ls et data-ligne les branchent sur les mêmes gestes que la carte.
+// La réglette des charges : sept crans autour de celle du jour, à toucher (data-regle) ; la charge la plus haute de la dernière
+// fois y porte sa date. Près de zéro, elle commence au premier cran.
+function regle(nom, c, pas, ech) {
+  const { der } = lignesDe(nom), haut = !ech && der ? Math.max(0, ...der.series.map((x) => x[0] ?? 0)) : 0;
+  const avant = Math.min(3, Math.max(0, Math.ceil(c / pas - 1e-9) - 1));
+  return `<div class="regle" role="group" aria-label="Charge">${Array.from({ length: 7 }, (_, i) => Math.round((c + (i - avant) * pas) * 4) / 4).map((v) =>
+    `<button data-regle="${v}" class="${v === c ? "ici" : ""}${v === haut ? " der" : ""}" aria-label="${kg(v)} kg${v === haut ? ", la dernière fois" : ""}"${v === c ? ' aria-current="true"' : ""}>${
+      v === haut ? `<small>${jj(der.jour)}</small>` : ""}<span>${kg(v)}</span></button>`).join("")}</div>`;
+}
 function reglageGrand(nom) {
   const { l, ech, mode, pas } = aFaire(nom);
   if (!l) return "";
   const pm = (champ, unite, pasTxt) => `<div class="g-pm"><button data-pm="${champ}" data-d="-1" aria-label="moins ${pasTxt}">−</button>
     <span class="g-val">${champValeur(champ, l, mode)}<small>${unite}</small></span><button data-pm="${champ}" data-d="1" aria-label="plus ${pasTxt}">+</button></div>`;
   return `<div class="ls g-ligne" data-ligne="${l.k}" data-nom="${esc(nom)}" ${ech ? 'data-ech="1"' : ""}>
+    ${mode === "charge" && l.c > 0 ? regle(nom, l.c, pas, ech) : ""}
     ${mode === "charge" ? pm("c", l.c === 0 ? "" : "kg", `${kg(pas)} kg`) : ""}${pm("r", mode === "duree" ? "s" : "rép.", mode === "duree" ? "5 secondes" : "une répétition")}</div>`;
 }
 
