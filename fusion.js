@@ -14,14 +14,21 @@ export const pareil = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(cano
 const objet = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const vide = (x) => x == null || x === "" || (Array.isArray(x) && !x.length) || (objet(x) && !Object.keys(x).length);
 
-// L'identité d'un élément de liste : un exercice par son nom, une série par son heure (une correction la garde), sinon sa
+// L'identité d'un élément de liste : un exercice par son nom, un repas par son id (deux peuvent être de la
+// même minute), une série par son heure (une correction la garde), sinon sa
 // valeur. Deux identiques (deux séries à la même seconde) sont distinguées par leur rang.
 function cles(l) {
   const vus = {};
   return l.map((x) => {
-    const c = objet(x) ? (x.nom != null ? `n:${x.nom}` : x.t != null ? `t:${x.t}` : JSON.stringify(canon(x))) : JSON.stringify(x);
+    const c = objet(x) ? (x.nom != null ? `n:${x.nom}` : x.id != null ? `i:${x.id}` : x.t != null ? `t:${x.t}` : JSON.stringify(canon(x))) : JSON.stringify(x);
     return `${c}#${vus[c] = (vus[c] || 0) + 1}`;
   });
+}
+
+// Les heures d'une même séance, rangeables : commencée le soir (après 18 h), celles d'avant 6 h sont du lendemain.
+export function rangHeure(ts) {
+  const soir = ts.some((t) => t >= "18");
+  return (t) => (soir && t < "06" ? "1" : "0") + t;
 }
 
 function listes(b, l, d) {
@@ -36,7 +43,9 @@ function listes(b, l, d) {
   if (tout(L)) return L.k.filter((c) => gardes.has(c)).map((c) => gardes.get(c));
   if (tout(D)) return D.k.filter((c) => gardes.has(c)).map((c) => gardes.get(c));
   const r = [...gardes.values()];
-  return r.every((x) => objet(x) && x.t != null && x.nom == null) ? r.sort((x, y) => (x.t < y.t ? -1 : x.t > y.t ? 1 : 0)) : r;
+  if (!r.every((x) => objet(x) && x.t != null && x.nom == null)) return r;
+  const rang = rangHeure(r.map((x) => x.t));
+  return r.sort((x, y) => (rang(x.t) < rang(y.t) ? -1 : rang(x.t) > rang(y.t) ? 1 : 0));
 }
 
 // b, l, d : la version commune, celle d'ici, celle de la base ; undefined = absent.

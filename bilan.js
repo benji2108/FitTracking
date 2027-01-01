@@ -6,9 +6,9 @@
 const deux = (n) => String(n).padStart(2, "0");
 const iso = (d) => `${d.getFullYear()}-${deux(d.getMonth() + 1)}-${deux(d.getDate())}`;
 const plusJours = (j, n) => { const d = new Date(`${j}T12:00:00`); d.setDate(d.getDate() + n); return iso(d); };
-const e1rm = (c, r) => (c > 0 && r > 0 && r <= 15 ? c * (1 + r / 30) : 0);
+const e1rm = (c, r) => (c > 0 && r > 0 ? c * (1 + Math.min(r, 12) / 30) : 0);   // même règle que le carnet (app.js)
 const moyenne = (vs) => { const v = vs.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-const hm = (m) => `${Math.floor(m / 60)} h ${deux(Math.round(m % 60))}`;
+const hm = (m) => { const t = Math.round(m); return `${Math.floor(t / 60)} h ${deux(t % 60)}`; };
 const virgule = (v) => String(Math.round(v * 10) / 10).replace(".", ",");
 
 /** La dernière semaine terminée (lundi → dimanche) dont le dimanche 18 h est passé, à l'heure locale. */

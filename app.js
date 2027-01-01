@@ -14,7 +14,7 @@ import { DECORS, etatCarte, svgCarte, bandeauDecors, texteCarte } from "./carte.
 import { texteForme } from "./forme.js";
 import { visageTony, messagesTony, attendTony, erreurTony, marqueTony, seancePourTony } from "./tony.js";
 import { verdictAppui, placeAppui, noterAppui, finReposAppui, clePlan } from "./montre.js";
-import { reunirSeances, pareil } from "./fusion.js";
+import { reunirSeances, pareil, rangHeure } from "./fusion.js";
 import { lireGeste, messageRepos, messagePlan, versionSuivante } from "./pont.js";
 import { construireContexte, rotationValide, programmeValide, PROGRAMME_DEFAUT, SEANCES, GROUPES, CATALOGUE } from "./local.js";
 import { lireExport, fusionner, resumeSante } from "./sante-import.js";
@@ -107,7 +107,19 @@ const cleSuivant = () => `carnet:suivant:${jour}`;
 // repos dont la fin passée page cachée a été laissée au natif (la page sonne si le service se révèle arrêté).
 let pontVisibleA = pont ? Date.now() : 0, pontFinOk = true, pontNotifs = true, pontNotifsDit = false, pontTu = null;
 let distantes = lire("carnet:seances", []);    // séances des 90 derniers jours, vues du serveur
-const jour = aujourdhui();
+// Une séance commencée le soir garde son jour après minuit, tant qu'elle n'est pas terminée et que sa dernière série a moins de
+// deux heures : rechargée sur le nouveau jour, elle était coupée en deux, le repos perdu et la rotation décalée.
+const SEANCE_VIVE = 2 * 3600e3;
+function seanceEnCours(d, maintenant = Date.now()) {
+  if (!d?.jour || d.fin) return false;
+  const ts = (d.exos || []).flatMap((e) => [...(e.series || []), ...(e.ech || [])].map((x) => x.t)).filter(Boolean);
+  const soir = ts.some((t) => t >= "18");
+  return ts.some((t) => { const quand = Date.parse(`${d.jour}T${t}`) + (soir && t < "06" ? 864e5 : 0); return quand <= maintenant && maintenant - quand < SEANCE_VIVE; });
+}
+const jour = (() => {
+  const d = lire(`carnet:seance:${jourDeTs(Date.now() - 864e5)}`)?.doc;
+  return seanceEnCours(d) ? d.jour : aujourdhui();
+})();
 // L'onglet Séance a deux vues (voir « Vue Exercice » plus bas) : « exercice », un exercice à la fois en plein écran,
 // et « liste », les cartes de la séance. La vue choisie est gardée pour la journée : chaque séance s'ouvre sur la
 // vue Exercice. exoChoisi : l'exercice touché dans la Liste, montré même s'il est fini (pour le corriger).
@@ -181,7 +193,20 @@ function derniereFois(nom) {
   // à la connaître (racontée, ou vieille de plus de 90 jours), reste dans ses courbes (ctx.progres).
   { const p = (ctx?.progres?.[nom] || []).filter((x) => x[0] < jour && x[3]?.length).sort((a, b) => a[0].localeCompare(b[0])).at(-1);
     if (p && (!mieux || p[0] > mieux.jour)) mieux = { jour: p[0], series: p[3], rir: null, cran: null }; }
+  // vu : la dernière fois qu'il a vraiment été fait, « pas comptée » comprise (la pause se compte depuis ce jour-là).
+  if (mieux) {
+    const faite = toutesSeances().find((s) => s.jour < jour && s.exos?.some((x) => x.nom === nom && x.series?.length))?.jour;
+    mieux.vu = [mieux.jour, faite].filter(Boolean).sort().at(-1);
+  }
   return mieux;
+}
+// La séance comptée d'avant celle du jour j, pour savoir si celle-ci était déjà une reprise : { jour, haut }, ou null.
+function seanceAvant(nom, j) {
+  let m = null;
+  const voir = (k, series) => { if (k < j && series?.length && (!m || k > m.jour)) m = { jour: k, haut: Math.max(0, ...series.map((x) => x[0] ?? 0)) }; };
+  for (const s of toutesSeances()) for (const e of s.exos || []) if (e.nom === nom && !horsProg(s, e)) voir(s.jour, (e.series || []).map((x) => [x.c, x.r]));
+  for (const p of ctx?.progres?.[nom] || []) voir(p[0], p[3]);
+  return m;
 }
 
 // Le mémo d'un exercice : son réglage permanent (cran, siège, prise…), pas une donnée de séance.
@@ -287,6 +312,10 @@ const reserveVisee = (reps) => (reps <= 8 ? 2 : 1);
 const reprise = (reps) => Math.max(1, Math.trunc(reps * 0.75 + 0.5));
 // Plus de 14 jours sans cet exercice : on reprend 10 % plus bas (un cran au moins) et une série de moins (audit de Bruce, v85).
 const PAUSE_JOURS = 14;
+// Un cran est « gros » au-delà de 15 % de la charge (5 → 7,5 kg) : schéma tenu, on ne monte que si la force estimée permet au moins
+// le bas de la fourchette à la nouvelle charge ; sinon des répétitions de plus, jusqu'à 1,5 fois le schéma, puis le cran.
+const GROS_CRAN = 0.15;
+const repsMax = (reps) => Math.ceil(reps * 1.5);
 const joursDepuis = (j) => Math.round((Date.parse(jour) - Date.parse(j)) / 864e5);
 function plafondDe(nom) {
   const n = nom.toLowerCase();
@@ -321,17 +350,26 @@ function cible(der, nom) {
   // La prescription du PC ne vaut que pour les séries qu'il a jugées : passé en cours de séance, il n'en a vu qu'une
   // partie (« vise 4 séries (2 la dernière fois) » après une séance finie à 4).
   const duPC = h?.jour === der.jour && JSON.stringify(h.series) === JSON.stringify(der.series);
-  const arret = joursDepuis(der.jour), pause = arret > PAUSE_JOURS;
+  const arret = joursDepuis(der.vu && der.vu > der.jour ? der.vu : der.jour), pause = arret > PAUSE_JOURS;
   const p = duPC && (!pause || h.prescription?.sens === "reprise") ? h.prescription : null;   // écrite avant que la pause soit longue
   if (p?.rs?.length && p.c != null) return rendu(p.sens, p.c, p.rs, h.cible || "");
   const haut = Math.max(...charges);
   const aHaut = series.filter((s) => s[0] === haut).map((s) => s[1]);
   const fois = (r) => Array(S).fill(r);
+  const tenu = aHaut.length >= S && Math.min(...aHaut) >= R;
+  const meilleures = [...aHaut].sort((a, b) => b - a).slice(0, S), bas = meilleures.at(-1);
   if (haut === 0) {
     // Au poids du corps, le schéma vaut pour toutes les séries : s'arrêter à R garde des forces pour les
     // suivantes (11, 6, 4, 2 → 6, 6, 6, 6) ; tenu partout, une répétition de plus par série.
-    if (aHaut.length >= S && Math.min(...aHaut) >= R)
-      return rendu("pdc", 0, fois(R + 1), `${S}×${R} tenu au poids du corps : vise ${S}×${R + 1}, ou du lest`);
+    // Une de plus que ce qui a été tenu (4×8 après un schéma 4×6 : 4×9), pas que le schéma.
+    if (tenu) return rendu("pdc", 0, fois(bas + 1), `${S}×${bas} tenu au poids du corps : vise ${S}×${bas + 1}, ou du lest`);
+    // Une seule série sous le schéma : ce qui est acquis reste (7, 7, 6, 5 → 7, 7, 6, 6, et non 4×6), le surplus de la première
+    // va à la plus faible, qui gagne une répétition.
+    if (S > 2 && aHaut.length >= S && Math.max(...aHaut) > R && meilleures.at(-2) >= R) {
+      const n = Math.max(R, meilleures[1]), t = meilleures.map((x) => Math.min(n, x));
+      t[S - 1] = Math.min(t[S - 2], t[S - 1] + Math.max(0, meilleures[0] - n) + 1);
+      return rendu("pdc", 0, t, `vise ${t.join(", ")}, chaque série arrêtée à ${n}`);
+    }
     if (Math.max(...aHaut) > R) return rendu("pdc", 0, fois(R), `vise ${S}×${R}, chaque série arrêtée à ${R}`);
     const t = aHaut.map((x) => Math.min(R, x)).sort((a, b) => b - a).slice(0, S);
     while (t.length < S) t.push(t[t.length - 1]);
@@ -348,11 +386,25 @@ function cible(der, nom) {
   const ideal = cap ? cap / (1 + (R + T) / 30) : null;
   let k = cap ? Math.trunc((ideal - haut) / pas + (ideal >= haut ? 0.5 : -0.5)) : 0;   // crans, au plus proche
   if (pause) {
+    // Pas de nouvelle baisse si la dernière séance était facile (tout à 4+), ou déjà une reprise tenue (revenue de plus de
+    // PAUSE_JOURS jours à une charge plus basse) : un exercice fait tous les quinze jours descendait sans fin.
+    const avant = seanceAvant(nom, der.jour);
+    const repriseTenue = avant && joursDepuis(avant.jour) - joursDepuis(der.jour) > PAUSE_JOURS && haut < avant.haut
+      && aHaut.length >= Math.max(1, S - 1) && Math.min(...aHaut) >= reprise(R);
+    if (facile || repriseTenue) {
+      const n = Math.max(1, S - 1);
+      return rendu("garde", haut, Array(n).fill(R), `${arret} jours sans cet exercice, mais ${facile ? "la dernière séance était facile" : "la reprise a tenu"} : reste à ${kg(haut)}, ${n}×${R}`);
+    }
     const c = Math.max(pas, haut - Math.max(1, Math.round(haut * 0.1 / pas), -k) * pas), nb = Math.max(1, S - 1);
     const n = cap ? Math.max(reprise(R), Math.min(R, Math.trunc(30 * (cap / c - 1) - T))) : R;
     if (c < haut) return rendu("reprise", c, Array(nb).fill(n), `${arret} jours sans cet exercice → reprise en douceur : ${kg(c)} kg, ${nb}×${n}`);
   }
-  const tenu = aHaut.length >= S && Math.min(...aHaut) >= R;
+  const gros = pas / haut > GROS_CRAN + 1e-9;
+  if (tenu && gros && !facile) {
+    const c = haut + pas, force = cap || haut * (1 + Math.max(...aHaut) / 30);   // sans réserve notée : au moins ce qui a été fait
+    if ((maxi == null || c <= maxi) && bas < repsMax(R) && Math.trunc(30 * (force / c - 1) + 1e-9) < reprise(R))
+      return rendu("garde", haut, fois(bas + 1), `${S}×${bas} tenu, mais ${kg(c)} kg ferait trop d'un coup : reste à ${kg(haut)}, vise ${S}×${bas + 1}`);
+  }
   const allegee = series.slice(series.findIndex((x) => x[0] === haut)).some((x) => x[0] != null && x[0] < haut);
   let pourquoi = "";
   if (tenu || facile) {
@@ -368,9 +420,13 @@ function cible(der, nom) {
   // schéma faites à la charge haute, une série légère de plus à la fin n'y change rien. Une charge montée en cours
   // d'exercice (l'autorégulation après une première série facile) ou une séance écourtée gardent la garde.
   else if (k <= -1 && (aHaut.length >= S || !allegee) && Math.min(...aHaut) >= reprise(R)) k = 0;
-  else if (k <= -1) { const bas = Math.min(...aHaut);
-    pourquoi = bas >= meilleure[0] ? `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`
-      : `${meilleure[0]} faites à ${meilleure[1]} en réserve puis ${bas} : ${S}×${R} hors de portée`; }
+  else if (k <= -1) { const mini = Math.min(...aHaut);
+    pourquoi = mini >= meilleure[0] ? `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`
+      : `${meilleure[0]} faites à ${meilleure[1]} en réserve puis ${mini} : ${S}×${R} hors de portée`; }
+  // Gros cran monté trop tôt (7,5 kg × 6 pour 12 visées) : l'arrondi au demi-cran gardait la charge sans fin.
+  if (k === 0 && gros && haut > pas && meilleure && meilleure[1] != null && meilleure[0] + meilleure[1] < reprise(R)) {
+    k = -1; pourquoi = `${meilleure[0]} faites à ${meilleure[1]} en réserve pour ${R} visées`;
+  }
   if (k >= 1) {
     k = Math.min(k, PRUDENCE.has(nom) ? 1 : 2);
     let c = haut + k * pas;
@@ -605,7 +661,8 @@ function doses() {
   const out = { ...(ctx?.doses || {}) };
   for (const s of seancesRecentes()) {
     for (const k of Object.keys(out)) if (k.startsWith(s.jour)) delete out[k];
-    const debut = s.exos.flatMap((e) => (e.series || []).map((x) => x.t)).filter(Boolean).sort()[0];
+    const ts = s.exos.flatMap((e) => (e.series || []).map((x) => x.t)).filter(Boolean), rang = rangHeure(ts);
+    const debut = ts.sort((a, b) => (rang(a) < rang(b) ? -1 : 1))[0];   // commencée le soir : 0 h 05 vient après 23 h 50
     const k = `${s.jour}T${(debut || "18:00").slice(0, 5)}`;
     for (const e of s.exos) {
       if (!e.series?.length) continue;
@@ -1095,8 +1152,8 @@ function formatSeries(series, rir = null) {
   return out.join(", ");
 }
 
-// 1RM estimé (Epley), comme le panneau : rien au-delà de 12 répétitions ni au poids du corps.
-const e1rm = (c, r) => (c > 0 && r > 0 && r <= 12 ? c * (1 + r / 30) : 0);
+// 1RM estimé (Epley), comme le panneau : au-delà de 12 répétitions, la série compte pour 12 ; rien au poids du corps.
+const e1rm = (c, r) => (c > 0 && r > 0 ? c * (1 + Math.min(r, 12) / 30) : 0);
 const MOTIFS = ["malade", "voyage", "blessure", "fatigue", "autre"];
 
 // Aujourd'hui face à la dernière fois : la charge la plus haute d'abord, puis les répétitions.
@@ -1485,10 +1542,15 @@ function listeTrophees(carte = etatDeLaCarte(), suivis = progresExos()) {
 // obtenu est noté vu sans rien dire : pas de pluie de trophées le jour de la mise à jour.
 function annoncerTrophees(liste) {
   const vus = lire("carnet:trophees-vus", null), obtenus = liste.filter((t) => t.obtenu).map((t) => t.id);
-  if (!vus) { ecrire("carnet:trophees-vus", obtenus); return; }
-  const neufs = liste.filter((t) => t.obtenu && !vus.includes(t.id));
-  if (!neufs.length) return;
+  if (!vus) { ecrire("carnet:trophees-vus", obtenus); ecrire("carnet:trophees-v102", true); return; }
+  // v102 : les séries de plus de 12 répétitions comptent dans les niveaux. Un cap passé depuis longtemps par ce seul calcul est
+  // noté vu sans rien dire, la première fois ; celui d'aujourd'hui s'annonce.
+  const recalcul = !lire("carnet:trophees-v102", false);
+  if (recalcul) ecrire("carnet:trophees-v102", true);
+  const nouveaux = liste.filter((t) => t.obtenu && !vus.includes(t.id)), neufs = nouveaux.filter((t) => !recalcul || t.date === jour);
+  if (!nouveaux.length) return;
   ecrire("carnet:trophees-vus", [...new Set([...vus, ...obtenus])]);
+  if (!neufs.length) return;
   // Gardés pour l'écran de fin de séance, qui couvre le toast.
   const deja = lire("carnet:trophees-jour", null);
   ecrire("carnet:trophees-jour", { jour, titres: [...new Set([...(deja?.jour === jour ? deja.titres : []), ...neufs.map((t) => t.titre)])] });
@@ -1598,7 +1660,7 @@ function progres() {
   if (ctx?.composition?.length) h += section("p-corps", "Poids et balance", () => carteBalance());
   const cr = (ctx?.courses || []).map((c) => [c[0], c[2] / c[1]]);
   if (cr.length) h += section("p-course", "Course", () => courbe("Course — allure", cr, { jours: 365, relier: 30, couleur: "var(--jaune)", ajuster: true,
-    fmt: (v) => `${Math.floor(v)}'${String(Math.round((v % 1) * 60)).padStart(2, "0")}`, legende: "min/km, plus bas = plus rapide" }));
+    fmt: (v) => { const s = Math.round(v * 60); return `${Math.floor(s / 60)}'${String(s % 60).padStart(2, "0")}`; }, legende: "min/km, plus bas = plus rapide" }));
   if (ctx?.genere) h += `<p class="sous">Données du PC du ${jj(ctx.genere)} à ${ctx.genere.slice(11, 16)}.</p>`;
   return h;
 }
@@ -1697,7 +1759,7 @@ function carteEquilibre() {
 
 // Les données de la montre (résumés par jour) et les calculs du panneau Santé, poussés par le PC.
 // Mêmes seuils que le panneau : des repères tirés d'une montre, pas un diagnostic.
-const hm = (mn) => `${Math.floor(mn / 60)}h${String(Math.round(mn % 60)).padStart(2, "0")}`;
+const hm = (mn) => { const t = Math.round(mn); return `${Math.floor(t / 60)}h${String(t % 60).padStart(2, "0")}`; };   // arrondi d'abord : 4 h 59,7 n'est pas « 4h60 »
 const virgule = (v, n = 1) => String(Math.round(v * 10 ** n) / 10 ** n).replace(".", ",");
 const quand = (iso) => (iso === jour ? "aujourd'hui" : (new Date(jour) - new Date(iso)) / 864e5 === 1 ? "hier" : `le ${jj(iso)}`);
 let periode = lire("carnet:periode", 30);
@@ -3124,7 +3186,8 @@ let minu = lire("carnet:minuteur");   // {nom, quoi, cible, duree, fin, restant 
 // Un repos (ou une fin d'exercice) d'un autre jour n'a plus de sens : la vue Exercice montrerait la séance d'hier.
 {
   const t = minu ? minu.debut ?? (minu.fin ? minu.fin - (minu.duree || 0) * 1000 : null) : null;
-  if (minu && (t == null || jourDeTs(t) !== jour)) { minu = null; try { localStorage.removeItem("carnet:minuteur"); } catch {} }
+  if (minu && (t == null || (jourDeTs(t) !== jour && jour === aujourdhui())
+    || (!doc?.exos?.length && Date.now() - t > SEANCE_VIVE))) { minu = null; try { localStorage.removeItem("carnet:minuteur"); } catch {} }
 }
 let tic = null, sonne = false;
 // Les boutons ne sont réécrits que s'ils changent : réécrits à chaque tic (4 fois par seconde),
@@ -5280,8 +5343,9 @@ window.addEventListener("online", synchroniser);
 // faits page cachée (repos calé sur leur ts), puis l'état complet (les appels au pont restaient en attente).
 document.addEventListener("visibilitychange", () => { if (!document.hidden) {
   // La page a passé minuit (appli restée ouverte en arrière-plan) : `jour` est figé au chargement, tout ce qui
-  // suivrait partirait sur la veille (séance, rotation, plan de la montre). On recharge sur le nouveau jour.
-  if (aujourdhui() !== jour) { location.reload(); return; }
+  // suivrait partirait sur la veille (séance, rotation, plan de la montre). On recharge sur le nouveau jour, sauf
+  // pendant une séance commencée la veille : elle se finit d'abord.
+  if (aujourdhui() !== jour && !seanceEnCours(doc)) { location.reload(); return; }
   pontVisibleA = Date.now();
   charger(true); relireMontre(); releverSante(); releverRepas({ jour, analyseur: estimateurRepas() }); bilanDuDimanche(); if (minu) { garder(); ecranAllume(); } else programmerFinPont();
   if (pont) { pont.etat().then(lireNotifsPont).catch((e) => console.warn("état du pont non lu", e?.message));

@@ -5,7 +5,7 @@
 // Chaque mesure donne des points : + forme, − fatigue. Le total choisit le niveau, avec les mêmes classes que le
 // conseil du PC de Bruce : intense (pousser), modere (le plan), leger (lever le pied), repos (séance légère ou rien).
 
-const hm = (m) => `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`;
+const hm = (m) => { const t = Math.round(m); return `${Math.floor(t / 60)} h ${String(t % 60).padStart(2, "0")}`; };
 
 /**
  * @param {{ jours: object[], sante: object, jour: string }} o  jours et sante : résultat de resumeSante

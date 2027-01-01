@@ -42,7 +42,7 @@ standard de l'API.
 
 ```sh
 python3 -m http.server 8000      # puis http://localhost:8000
-node --test test/*.test.mjs      # 549 tests (banc : test/banc.mjs)
+node --test test/*.test.mjs      # 560 tests (banc : test/banc.mjs)
 ```
 
 - `local.js` : catalogue d'exercices, programme par défaut, construction du contexte (ce que poussait le PC de Bruce).
